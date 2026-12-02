@@ -92,7 +92,11 @@ runBtn.addEventListener("click", async () => {
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
 
     if (!res.ok) {
-      show(statusBox, `<span class="bad">失敗（HTTP ${res.status}）</span>：${data.error}`);
+      show(statusBox, `<span class="bad">失敗（HTTP ${res.status}，耗時 ${seconds} 秒）</span>：${data.error}`);
+      if (data.detail) {
+        resultBox.hidden = false;
+        resultBox.querySelector("pre").textContent = JSON.stringify(data.detail, null, 2);
+      }
       return;
     }
     show(statusBox, `完成，耗時 ${seconds} 秒。今年流年：${ganzhiOfYear(new Date().getFullYear())}`);

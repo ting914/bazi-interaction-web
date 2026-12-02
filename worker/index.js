@@ -79,7 +79,7 @@ async function handleExtract(request, env, cors) {
   const { prompt, schema } = await loadPromptAndSchema();
   const model = env.GEMINI_MODEL || DEFAULT_MODEL;
 
-  const geminiRes = await fetch(
+  const callGemini = () => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
@@ -108,11 +108,23 @@ async function handleExtract(request, env, cors) {
     }
   );
 
+  let geminiRes = await callGemini();
+  // Google 伺服器暫時錯誤或忙碌（500、503）時，等 2 秒自動重試一次
+  if (geminiRes.status === 500 || geminiRes.status === 503) {
+    await new Promise((r) => setTimeout(r, 2000));
+    geminiRes = await callGemini();
+  }
+
   if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error("Gemini error", geminiRes.status, detail);
+    const raw = await geminiRes.text();
+    console.error("Gemini error", geminiRes.status, raw);
+    // 把 Gemini 的錯誤原因一起回傳，方便除錯；內容不含 API key
+    let reason = raw.slice(0, 500);
+    try {
+      reason = JSON.parse(raw)?.error?.message || reason;
+    } catch {}
     const msg = geminiRes.status === 429 ? "目前使用人數較多，請稍後再試" : "AI 讀取失敗，請稍後再試";
-    return json({ error: msg }, 502, cors);
+    return json({ error: msg, detail: { gemini_status: geminiRes.status, model, reason } }, 502, cors);
   }
 
   const result = await geminiRes.json();
