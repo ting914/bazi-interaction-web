@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>擷取測試｜命盤解讀站</title>
+<style>
+  body { margin: 0; font-family: "Noto Sans TC", system-ui, sans-serif; background: #F7F3EC; color: #1F1A17; }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 20px; }
+  h1 { margin: 0; font-size: 28px; }
+  .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  label { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: #FFFDF9; border: 1px solid #E2D9CC; border-radius: 10px; font-weight: 700; }
+  label span { font-weight: 400; font-size: 14px; color: #5E554D; }
+  button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 10px; background: #B3261E; color: #FFFDF9; font-size: 16px; font-weight: 700; cursor: pointer; align-self: flex-start; }
+  button:disabled { background: #C9BCA8; cursor: not-allowed; }
+  .box { background: #FFFDF9; border: 1px solid #E2D9CC; border-radius: 10px; padding: 16px; }
+  .ok { color: #2E7D32; font-weight: 700; }
+  .bad { color: #B3261E; font-weight: 700; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; max-height: 480px; overflow: auto; }
+  ul { margin: 8px 0 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>命盤擷取測試</h1>
+  <p>依序上傳 suanming.com.tw 的三張截圖，送給 Gemini 擷取，再用知識庫檢查有沒有讀錯。</p>
+
+  <div class="slots">
+    <label>基本信息<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="0"><span>尚未選擇</span></label>
+    <label>八字四柱<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="1"><span>尚未選擇</span></label>
+    <label>大運流年<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="2"><span>尚未選擇</span></label>
+  </div>
+
+  <button id="run" disabled>開始擷取</button>
+
+  <section class="box" id="status" hidden></section>
+  <section class="box" id="check" hidden></section>
+  <section class="box" id="result" hidden><pre></pre></section>
+</main>
+
+<script type="module">
+import { WORKER_URL, KNOWLEDGE_URL } from "../js/config.js";
+import { validateChart, ganzhiOfYear } from "../js/chart.js";
+
+const files = [null, null, null];
+const runBtn = document.getElementById("run");
+const statusBox = document.getElementById("status");
+const checkBox = document.getElementById("check");
+const resultBox = document.getElementById("result");
+
+document.querySelectorAll("input[type=file]").forEach((input) => {
+  input.addEventListener("change", () => {
+    const f = input.files[0] || null;
+    files[Number(input.dataset.slot)] = f;
+    input.nextElementSibling.textContent = f ? `${f.name}（${Math.round(f.size / 1024)} KB）` : "尚未選擇";
+    runBtn.disabled = files.some((x) => !x);
+  });
+});
+
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function show(box, html) {
+  box.hidden = false;
+  box.innerHTML = html;
+}
+
+runBtn.addEventListener("click", async () => {
+  runBtn.disabled = true;
+  checkBox.hidden = true;
+  resultBox.hidden = true;
+  show(statusBox, "Gemini 讀取中，約需 10 到 30 秒…");
+  const started = performance.now();
+
+  try {
+    const images = await Promise.all(files.map(async (f) => ({ mimeType: f.type, data: await toBase64(f) })));
+    const [res, kb] = await Promise.all([
+      fetch(`${WORKER_URL}/extract`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ images }),
+      }),
+      fetch(KNOWLEDGE_URL).then((r) => r.json()),
+    ]);
+    const data = await res.json();
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+
+    if (!res.ok) {
+      show(statusBox, `<span class="bad">失敗（HTTP ${res.status}）</span>：${data.error}`);
+      return;
+    }
+    show(statusBox, `完成，耗時 ${seconds} 秒。今年流年：${ganzhiOfYear(new Date().getFullYear())}`);
+
+    const problems = validateChart(kb, data);
+    show(
+      checkBox,
+      problems.length
+        ? `<span class="bad">發現 ${problems.length} 個疑似讀錯的地方</span><ul>${problems.map((p) => `<li>${p}</li>`).join("")}</ul>`
+        : `<span class="ok">檢查通過：干支合法，十神與藏干全部和知識庫推算一致。</span>`
+    );
+    resultBox.hidden = false;
+    resultBox.querySelector("pre").textContent = JSON.stringify(data, null, 2);
+  } catch (err) {
+    show(statusBox, `<span class="bad">連線失敗</span>：${err.message}`);
+  } finally {
+    runBtn.disabled = files.some((x) => !x);
+  }
+});
+</script>
+</body>
+</html>
