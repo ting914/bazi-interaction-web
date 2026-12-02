@@ -1,0 +1,70 @@
+{
+  "type": "OBJECT",
+  "properties": {
+    "is_valid_chart": {
+      "type": "BOOLEAN",
+      "description": "三張圖是否都是 suanming.com.tw 的「基本信息」「八字四柱」「大運・流年」區塊"
+    },
+    "invalid_reason": {
+      "type": "STRING",
+      "description": "is_valid_chart 為 false 時說明原因，例如缺少哪一張、圖片模糊；為 true 時填空字串"
+    },
+    "basic": {
+      "type": "OBJECT",
+      "properties": {
+        "solar": { "type": "STRING", "description": "公曆，原樣照抄，例如 2000年12月2日0時" },
+        "lunar": { "type": "STRING", "description": "農曆，原樣照抄" },
+        "gender": { "type": "STRING", "enum": ["男", "女"], "description": "乾造為男，坤造為女" },
+        "zodiac": { "type": "STRING", "description": "生肖，用繁體字" },
+        "day_master": { "type": "STRING", "description": "日主，例如 甲木" },
+        "ming_ge": { "type": "STRING", "description": "命格，例如 偏印格" },
+        "strength": { "type": "STRING", "description": "「強弱」欄位的值，例如 身弱；不要讀「旺衰」欄位" },
+        "qiyun_time": { "type": "STRING", "description": "起運時間，原樣照抄" }
+      },
+      "required": ["solar", "lunar", "gender", "zodiac", "day_master", "ming_ge", "strength", "qiyun_time"]
+    },
+    "pillars": {
+      "type": "ARRAY",
+      "description": "依序為年柱、月柱、日柱、時柱，共 4 筆",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "position": { "type": "STRING", "enum": ["年柱", "月柱", "日柱", "時柱"] },
+          "stem": { "type": "STRING", "description": "天干，單一字" },
+          "branch": { "type": "STRING", "description": "地支，單一字" },
+          "stem_shishen": { "type": "STRING", "description": "「主星」列的值；日柱顯示元男或元女時填 日主" },
+          "hidden": {
+            "type": "ARRAY",
+            "description": "「藏幹」列，由上到下依序列出",
+            "items": {
+              "type": "OBJECT",
+              "properties": {
+                "stem": { "type": "STRING", "description": "括號內的天干" },
+                "shishen": { "type": "STRING", "description": "括號後的十神" }
+              },
+              "required": ["stem", "shishen"]
+            }
+          }
+        },
+        "required": ["position", "stem", "branch", "stem_shishen", "hidden"]
+      }
+    },
+    "dayun": {
+      "type": "ARRAY",
+      "description": "大運由左到右依序列出，通常 9 筆；不用讀下方的流年",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "stem": { "type": "STRING", "description": "大運干支的第一個字" },
+          "branch": { "type": "STRING", "description": "大運干支的第二個字" },
+          "shishen": { "type": "STRING", "description": "大運上方的十神" },
+          "start_age": { "type": "INTEGER", "description": "「年齡」列的數字" },
+          "start_year": { "type": "INTEGER", "description": "「起止」列前面的年份" },
+          "end_year": { "type": "INTEGER", "description": "「起止」列後面的年份" }
+        },
+        "required": ["stem", "branch", "shishen", "start_age", "start_year", "end_year"]
+      }
+    }
+  },
+  "required": ["is_valid_chart", "invalid_reason", "basic", "pillars", "dayun"]
+}
