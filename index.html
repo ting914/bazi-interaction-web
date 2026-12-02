@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>命盤解讀站｜把看不懂的命盤，讀成你的話</title>
+<meta name="description" content="上傳算命網站的命盤截圖，由 Gemini 擷取四柱，再依命理知識庫產生性格、學業事業、感情人際與大運流年的白話解讀。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;600;900&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 封面以外的頁面共用的頁首，由 app.js 依目前頁面更新 -->
+  <header class="masthead" id="masthead" hidden>
+    <div><a class="brand" href="#cover">命盤解讀</a></div>
+    <div class="double-rule"></div>
+    <ol class="steps" aria-label="進度" id="steps"></ol>
+    <nav class="subnav" aria-label="結果頁面" id="subnav" hidden>
+      <a href="#chart">4.1 命盤</a>
+      <a href="#reading">4.2 三大主題</a>
+      <a href="#luck">4.3 大運流年</a>
+    </nav>
+  </header>
+
+  <main id="main">
+
+    <!-- 0 封面 -->
+    <section data-view="cover" data-page="01">
+      <header style="padding-top: 28px">
+        <div class="cover-title"><span class="line"></span><span class="text">命盤解讀</span><span class="line"></span></div>
+        <div class="double-rule"></div>
+      </header>
+      <div class="cover">
+        <div class="cover-art mz-rise mz-d1">
+          <span class="glyph" aria-hidden="true">命</span>
+          <svg viewBox="0 0 160 160" aria-hidden="true">
+            <defs><path id="mz-badge" d="M80 80 m-62 0 a62 62 0 1 1 124 0 a62 62 0 1 1 -124 0"></path></defs>
+            <circle cx="80" cy="80" r="78" fill="#F3EEE4" stroke="#1B1915" stroke-width="1"></circle>
+            <g class="mz-spin"><text font-size="12.5" letter-spacing="3.2" fill="#1B1915" font-family="'Noto Sans TC', sans-serif"><textPath href="#mz-badge">命盤解讀站 · 八字 × AI · 本期封面故事 · </textPath></text></g>
+            <circle cx="80" cy="80" r="30" fill="#A8843F"></circle>
+            <text x="80" y="82" text-anchor="middle" dominant-baseline="central" fill="#F3EEE4" font-size="28" font-weight="900" font-family="'Noto Serif TC', serif">命</text>
+          </svg>
+        </div>
+        <div class="cover-body">
+          <div class="tagline mz-rise mz-d1"><span class="badge">封面故事</span><span class="en" style="font-size: 15px; letter-spacing: .04em; font-weight: 400">Cover Story</span></div>
+          <h1 class="mz-rise mz-d2">看不懂的命盤，<br>讀成你的話<span class="dot">。</span></h1>
+          <p class="motto mz-rise mz-d3">A reading, not a prophecy.</p>
+          <div class="bar mz-rise mz-d3"></div>
+          <p class="lede mz-rise mz-d4">十神、藏干、大運——算命網站給你一整張術語表格，卻沒告訴你它在說什麼。這一期，我們請 AI 讀完你的四柱，分成性格、學業事業、感情人際與大運流年，一頁一頁說給你聽。</p>
+          <div class="mz-rise mz-d4" style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px">
+            <a class="btn-dark" href="#step1">開始，第 1 步 <span aria-hidden="true">→</span></a>
+            <span style="font-size: 13px; letter-spacing: .12em; color: var(--muted)">文／Gemini　編排／命盤解讀站</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1 排盤 -->
+    <section data-view="step1" data-step="1" data-page="02" hidden>
+      <div class="hero">
+        <span class="kicker">Step one — Make your chart</span>
+        <h1 class="h1">到指定的算命網站排盤<span class="dot">。</span></h1>
+        <p class="lede">使用同一個網站排盤，每個人的截圖格式才會一致。版面固定，AI 讀表格時就不必猜，讀得也更準。</p>
+        <div class="howto">
+          <div><span class="mark">a.</span><span class="text">點下方按鈕，在新分頁開啟算命網站。</span></div>
+          <div><span class="mark">b.</span><span class="text">輸入國曆出生年、月、日、時與性別，送出排盤。</span></div>
+          <div><span class="mark">c.</span><span class="text">停在結果頁，不要關掉，下一步要在這裡截圖。</span></div>
+        </div>
+        <div><a class="btn-line" href="https://www.suanming.com.tw/" target="_blank" rel="noopener">前往 suanming.com.tw <span aria-hidden="true">↗</span></a></div>
+      </div>
+      <nav class="pager" aria-label="步驟導覽">
+        <a class="back" href="#cover">← 回到封面</a>
+        <a class="btn-dark" href="#step2">下一步：截圖 <span aria-hidden="true">→</span></a>
+      </nav>
+    </section>
+
+    <!-- 2 截圖 -->
+    <section data-view="step2" data-step="2" data-page="03" hidden>
+      <div class="hero" style="gap: 48px">
+        <div style="display: flex; flex-direction: column; gap: 24px">
+          <span class="kicker">Step two — Take three screenshots</span>
+          <h1 class="h1">截下三個區塊<span class="dot">。</span></h1>
+          <p class="lede">結果頁裡，「<b>基本信息</b>」、「<b>八字四柱</b>」與「<b>大運流年</b>」三個區塊各截一張，存在相簿或資料夾就好。</p>
+        </div>
+        <div class="shots">
+          <div class="shot">
+            <div class="mini" aria-hidden="true">
+              <div class="titlebar"><span></span></div>
+              <div class="row"></div><div class="row alt"></div>
+              <div class="grid" style="grid-template-columns: repeat(4, 1fr)"><span></span><span></span><span></span><span></span><span style="background: var(--paper)"></span><span style="background: var(--paper)"></span><span style="background: var(--paper)"></span><span style="background: var(--paper)"></span></div>
+            </div>
+            <span class="letter">A.</span><span class="title">基本信息</span>
+            <span class="hint">從標題列截到「起運時間」那一列為止。</span>
+          </div>
+          <div class="shot">
+            <div class="mini" aria-hidden="true">
+              <div class="titlebar"><span></span></div>
+              <div class="grid" style="grid-template-columns: repeat(4, 1fr)"><span></span><span></span><span></span><span></span><span style="height: 30px"></span><span style="height: 30px; background: var(--accent); opacity: .5"></span><span style="height: 30px"></span><span style="height: 30px"></span></div>
+              <div class="row alt"></div>
+            </div>
+            <span class="letter">B.</span><span class="title">八字四柱</span>
+            <span class="hint">四柱、藏干與神煞整張表都要截進去。</span>
+          </div>
+          <div class="shot">
+            <div class="mini" aria-hidden="true">
+              <div class="titlebar"><span></span></div>
+              <div class="grid" style="grid-template-columns: repeat(9, 1fr); gap: 3px"><span style="height: 26px"></span><span style="height: 26px"></span><span style="height: 26px; background: var(--accent); opacity: .5"></span><span style="height: 26px"></span><span style="height: 26px"></span><span style="height: 26px"></span><span style="height: 26px"></span><span style="height: 26px"></span><span style="height: 26px"></span></div>
+              <div class="row alt" style="height: 8px"></div><div class="row" style="height: 8px"></div><div class="row alt" style="height: 8px"></div>
+            </div>
+            <span class="letter">C.</span><span class="title">大運流年</span>
+            <span class="hint">九步大運與底下第 1 到第 10 年都要在畫面內。</span>
+          </div>
+        </div>
+        <div class="tip">
+          <b>截圖小提醒</b>
+          <span>每張都要包含區塊最上方的標題列，AI 會用它確認是哪一張；手機截圖請把畫面轉橫，表格才不會被切掉。</span>
+        </div>
+      </div>
+      <nav class="pager" aria-label="步驟導覽">
+        <a class="back" href="#step1">← 上一步：排盤</a>
+        <a class="btn-dark" href="#step3">下一步：上傳 <span aria-hidden="true">→</span></a>
+      </nav>
+    </section>
+
+    <!-- 3 上傳 -->
+    <section data-view="step3" data-step="3" data-page="04" hidden>
+      <div class="hero" style="gap: 48px; border-bottom: 0">
+        <div style="display: flex; flex-direction: column; gap: 24px">
+          <span class="kicker">Step three — Hand it to AI</span>
+          <h1 class="h1">上傳，交給 AI<span class="dot">。</span></h1>
+          <p class="lede">Gemini 會先確認截圖是不是指定網站的格式，再讀出四柱；程式接著用命理知識庫逐格檢查，讀錯了會請你重新上傳。</p>
+        </div>
+        <div class="coupon">
+          <span class="cut" aria-hidden="true">✂ 沿虛線剪下</span>
+          <div class="counter">
+            <span class="text">已附上 <span class="n" id="count">0</span> / 3 張</span>
+            <div class="track"><div class="fill" id="countBar" style="width: 0%"></div></div>
+          </div>
+          <div class="slots">
+            <label class="slot" data-slot="0">
+              <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上傳附件一：基本信息">
+              <span class="top"><span class="letter">A.</span><span class="no">附件一</span></span>
+              <span class="title">基本信息</span>
+              <span class="status">點此從相簿或資料夾選擇</span>
+            </label>
+            <label class="slot" data-slot="1">
+              <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上傳附件二：八字四柱">
+              <span class="top"><span class="letter">B.</span><span class="no">附件二</span></span>
+              <span class="title">八字四柱</span>
+              <span class="status">點此從相簿或資料夾選擇</span>
+            </label>
+            <label class="slot" data-slot="2">
+              <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上傳附件三：大運流年">
+              <span class="top"><span class="letter">C.</span><span class="no">附件三</span></span>
+              <span class="title">大運流年</span>
+              <span class="status">點此從相簿或資料夾選擇</span>
+            </label>
+          </div>
+          <p class="privacy">本網站不會保存你的截圖；截圖會傳給 Google Gemini 讀取。</p>
+        </div>
+        <div class="notice" id="uploadNotice" hidden aria-live="polite"></div>
+      </div>
+      <nav class="pager" aria-label="步驟導覽">
+        <a class="back" href="#step2">← 上一步：截圖</a>
+        <button class="btn-dark" id="startBtn" type="button" disabled>附上三張後即可查看</button>
+      </nav>
+    </section>
+
+    <!-- 4.1 命盤 -->
+    <section data-view="chart" data-step="4" data-page="05" hidden>
+      <div id="chartView"></div>
+      <nav class="pager" aria-label="頁面導覽">
+        <a class="back" href="#step3">← 與截圖不符？重新上傳</a>
+        <a class="btn-dark" href="#reading">下一頁：三大主題 <span aria-hidden="true">→</span></a>
+      </nav>
+    </section>
+
+    <!-- 4.2 三大主題 -->
+    <section data-view="reading" data-step="4" data-page="06" hidden>
+      <div id="readingView"></div>
+      <nav class="pager" aria-label="頁面導覽">
+        <a class="back" href="#chart">← 上一頁：命盤</a>
+        <a class="btn-dark" href="#luck">下一頁：大運流年 <span aria-hidden="true">→</span></a>
+      </nav>
+    </section>
+
+    <!-- 4.3 大運流年 -->
+    <section data-view="luck" data-step="4" data-page="07" hidden>
+      <div id="luckView"></div>
+      <nav class="pager" aria-label="頁面導覽">
+        <a class="back" href="#reading">← 上一頁：三大主題</a>
+        <a class="btn-dark" href="#cover">回到封面</a>
+      </nav>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <span class="name">命盤解讀站</span>
+    <span id="footNote">解讀內容由 AI 生成，僅供娛樂參考</span>
+    <span class="page" id="pageNo">p. 01</span>
+  </footer>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
