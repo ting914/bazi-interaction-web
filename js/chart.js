@@ -149,10 +149,14 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
 
   // 十神分布：日主以外的天干，加上全部藏干
   const shishenCount = {};
-  const add = (s) => { shishenCount[s] = (shishenCount[s] || 0) + 1; };
+  const shishenPositions = {};
+  const add = (s, where) => {
+    shishenCount[s] = (shishenCount[s] || 0) + 1;
+    (shishenPositions[s] ||= []).push(where);
+  };
   chart.pillars.forEach((p) => {
-    if (p.position !== "日柱") add(computeShishen(kb, dm, p.stem));
-    kb.dizhi[p.branch].canggan.forEach((h) => add(computeShishen(kb, dm, h)));
+    if (p.position !== "日柱") add(computeShishen(kb, dm, p.stem), `${p.position}天干${p.stem}`);
+    kb.dizhi[p.branch].canggan.forEach((h) => add(computeShishen(kb, dm, h), `${p.position}藏干${h}`));
   });
 
   // 旺我、剋我，以及依身強弱判斷有利與否
@@ -179,6 +183,25 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     ],
   };
 
+  // 大運、流年的五行對日主是幫助還是消耗，依身強弱判斷有利與否
+  const wuxingNote = (stem, branch) => {
+    const parts = [...new Set([kb.tiangan[stem].wuxing, kb.dizhi[branch].wuxing])].map((wx) => {
+      const r = relationOf(kb, dayWx, wx);
+      const good = favorable.includes(wx);
+      return { wuxing: wx, relation: r, favorable: good };
+    });
+    return parts;
+  };
+
+  const dayunSteps = chart.dayun.map((d) => ({
+    ...d,
+    is_current: d === dayun,
+    branch_shishen: computeShishen(kb, dm, kb.dizhi[d.branch].canggan[0]),
+    period_text: `${d.start_year} 到 ${d.end_year} 年（約 ${d.start_age} 到 ${d.start_age + 9} 歲）`,
+    summary: describeDayun(kb, dm, d),
+    wuxing: wuxingNote(d.stem, d.branch),
+  }));
+
   return {
     day_master: { stem: dm, wuxing: dayWx, yinyang: kb.tiangan[dm].yinyang },
     strength,
@@ -187,6 +210,7 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     wuxing_excess: excess,
     wuxing_lack: lack,
     shishen_count: shishenCount,
+    shishen_positions: shishenPositions,
     wangwo,
     kewo,
     favorable,
@@ -196,14 +220,45 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
           branch_shishen: computeShishen(kb, dm, kb.dizhi[dayun.branch].canggan[0]),
           // 給 AI 照抄、也給網頁顯示的期間文字，避免 AI 自己算錯年份
           period_text: `${dayun.start_year} 到 ${dayun.end_year} 年（約 ${dayun.start_age} 到 ${dayun.start_age + 9} 歲）`,
+          wuxing: wuxingNote(dayun.stem, dayun.branch),
         }
       : null,
     liunian: {
       ...liunian,
       branch_shishen: computeShishen(kb, dm, kb.dizhi[liunian.branch].canggan[0]),
       period_text: `${year} 年`,
+      wuxing: wuxingNote(liunian.stem, liunian.branch),
     },
+    dayun_steps: dayunSteps,
     suiyun_binglin: suiyunBinglin,
     relations,
   };
+}
+
+// 非目前大運的說明：不經 AI，直接用知識庫的十神說明組成，點開時立即顯示
+export function describeDayun(kb, dayStem, step) {
+  const stemSS = computeShishen(kb, dayStem, step.stem);
+  const branchSS = computeShishen(kb, dayStem, kb.dizhi[step.branch].canggan[0]);
+  const a = kb.shishen.meanings[stemSS];
+  const b = kb.shishen.meanings[branchSS];
+  if (!a) return "";
+  const kw = a.keywords.slice(0, 2).join("、");
+  let text = `這十年的主題偏向「${kw}」：${a.personality}。在學業與工作上，${a.career}。`;
+  if (b) text += `在人際相處上，${b.relationship}。`;
+  return text;
+}
+
+// 術語表「在你的命盤裡」的說明文字，由程式依命盤產生
+export function termInChart(kb, chart, analysis, term) {
+  const dm = analysis.day_master;
+  if (term === "日主") return `你的日主是${dm.stem}${dm.wuxing}（${dm.yinyang}${dm.wuxing}），整張命盤都以它為基準。`;
+  if (term === "命格") return `你的命格是${analysis.ming_ge}。`;
+  if (term === "身強／身弱" || term === "身強" || term === "身弱") {
+    const fav = analysis.favorable.length ? `，對你比較有利的五行是${analysis.favorable.join("、")}` : "";
+    return `你的命盤判定為${analysis.strength}${fav}。`;
+  }
+  const where = analysis.shishen_positions[term];
+  if (where) return `你的命盤裡共有 ${where.length} 個${term}，出現在${where.join("、")}。`;
+  if (kb.shishen.meanings[term]) return `你的四柱裡沒有${term}，但它可能出現在大運或流年。`;
+  return "";
 }

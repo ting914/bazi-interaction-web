@@ -15,6 +15,10 @@
               "感情人際"
             ]
           },
+          "keyword": {
+            "type": "STRING",
+            "description": "這張卡的四到六字關鍵詞，給分享圖使用，例如 外柔內韌、專業深耕；不放術語"
+          },
           "headline": {
             "type": "STRING",
             "description": "一句話重點，20 字以內"
@@ -37,6 +41,7 @@
         },
         "required": [
           "topic",
+          "keyword",
           "headline",
           "detail",
           "advice",
@@ -56,6 +61,10 @@
           "type": "STRING",
           "description": "100 到 160 字；第一句照抄 current_dayun.period_text 點出期間；以白話解讀為主，命理依據最多一句"
         },
+        "advice": {
+          "type": "STRING",
+          "description": "一到兩句具體可行的建議"
+        },
         "basis": {
           "type": "ARRAY",
           "items": {
@@ -66,6 +75,7 @@
       "required": [
         "headline",
         "detail",
+        "advice",
         "basis"
       ]
     },
@@ -81,6 +91,10 @@
           "type": "STRING",
           "description": "100 到 160 字；第一句照抄 liunian.period_text 點出年份；以白話解讀為主，命理依據最多一句"
         },
+        "advice": {
+          "type": "STRING",
+          "description": "一到兩句具體可行的建議"
+        },
         "basis": {
           "type": "ARRAY",
           "items": {
@@ -91,6 +105,7 @@
       "required": [
         "headline",
         "detail",
+        "advice",
         "basis"
       ]
     }
