@@ -155,3 +155,7 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Cloudflare Workers 本機測試用的 key 檔與暫存資料夾
+.dev.vars
+.wrangler/
