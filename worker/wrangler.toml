@@ -1,0 +1,10 @@
+# 用 Wrangler 指令部署時才需要這個檔案；用 Cloudflare 網頁後台部署可以忽略
+name = "bazi-worker"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.8-flash"
+ALLOWED_ORIGINS = "https://ting914.github.io"
+
+# GEMINI_API_KEY 不要寫在這裡，請用 `npx wrangler secret put GEMINI_API_KEY` 設定
