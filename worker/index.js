@@ -8,11 +8,11 @@
 //
 // 需要的環境變數（Cloudflare 後台 Settings → Variables and Secrets）：
 //   GEMINI_API_KEY   必填，類型選 Secret
-//   GEMINI_MODEL     選填，可填多個模型用逗號分隔，依序備援；預設 gemini-3.8-flash,gemini-3.5-flash-lite
+//   GEMINI_MODEL     選填，可填多個模型用逗號分隔，依序備援；預設 gemini-3.5-flash-lite,gemini-3.8-flash
 //   ALLOWED_ORIGINS  選填，允許呼叫的網址，多個用逗號分隔，預設 https://ting914.github.io
 
 const REPO_RAW = "https://raw.githubusercontent.com/ting914/bazi-interaction-web/main";
-const DEFAULT_MODEL = "gemini-3.8-flash,gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite,gemini-3.8-flash";
 const DEFAULT_ORIGINS = "https://ting914.github.io";
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const MAX_TOTAL_BASE64 = 15 * 1024 * 1024; // 約 11MB 的圖片
