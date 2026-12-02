@@ -3,50 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>擷取測試｜命盤解讀站</title>
+<title>擷取與解讀測試｜命盤解讀站</title>
 <style>
   body { margin: 0; font-family: "Noto Sans TC", system-ui, sans-serif; background: #F7F3EC; color: #1F1A17; }
   main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 20px; }
   h1 { margin: 0; font-size: 28px; }
+  h2 { margin: 8px 0 0; font-size: 20px; }
+  h3 { margin: 0; font-size: 17px; }
   .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
   label { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: #FFFDF9; border: 1px solid #E2D9CC; border-radius: 10px; font-weight: 700; }
   label span { font-weight: 400; font-size: 14px; color: #5E554D; }
   button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 10px; background: #B3261E; color: #FFFDF9; font-size: 16px; font-weight: 700; cursor: pointer; align-self: flex-start; }
   button:disabled { background: #C9BCA8; cursor: not-allowed; }
-  .box { background: #FFFDF9; border: 1px solid #E2D9CC; border-radius: 10px; padding: 16px; }
+  .box { background: #FFFDF9; border: 1px solid #E2D9CC; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
   .ok { color: #2E7D32; font-weight: 700; }
   .bad { color: #B3261E; font-weight: 700; }
-  pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; max-height: 480px; overflow: auto; }
-  ul { margin: 8px 0 0; padding-left: 20px; }
+  .muted { color: #5E554D; font-size: 14px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { padding: 2px 10px; border-radius: 999px; background: #EFE7DA; font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  p { margin: 0; line-height: 1.7; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; max-height: 420px; overflow: auto; }
+  details summary { cursor: pointer; font-weight: 700; }
+  ul { margin: 0; padding-left: 20px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>命盤擷取測試</h1>
-  <p>依序上傳 suanming.com.tw 的三張截圖，送給 Gemini 擷取，再用知識庫檢查有沒有讀錯。</p>
+  <h1>命盤擷取與解讀測試</h1>
+  <p>依序上傳 suanming.com.tw 的三張截圖。步驟一由 Gemini 擷取並用知識庫檢查；通過後，步驟二由程式計算、從知識庫檢索相關段落，再交給 Gemini 產生解讀。</p>
 
+  <h2>步驟一：擷取</h2>
   <div class="slots">
     <label>基本信息<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="0"><span>尚未選擇</span></label>
     <label>八字四柱<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="1"><span>尚未選擇</span></label>
     <label>大運流年<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="2"><span>尚未選擇</span></label>
   </div>
-
   <button id="run" disabled>開始擷取</button>
-
   <section class="box" id="status" hidden></section>
   <section class="box" id="check" hidden></section>
-  <section class="box" id="result" hidden><pre></pre></section>
+  <details class="box" id="result" hidden><summary>擷取結果 JSON</summary><pre></pre></details>
+
+  <section id="step2" hidden style="display: flex; flex-direction: column; gap: 20px">
+    <h2>步驟二：計算與解讀</h2>
+    <section class="box" id="analysis"></section>
+    <details class="box"><summary>計算結果 JSON</summary><pre id="analysisJson"></pre></details>
+    <button id="interpret">產生解讀</button>
+    <section class="box" id="istatus" hidden></section>
+    <section id="reading" hidden style="display: flex; flex-direction: column; gap: 12px"></section>
+  </section>
 </main>
 
 <script type="module">
 import { WORKER_URL, KNOWLEDGE_URL } from "../js/config.js";
-import { validateChart, ganzhiOfYear } from "../js/chart.js";
+import { validateChart, analyzeChart } from "../js/chart.js";
 
 const files = [null, null, null];
-const runBtn = document.getElementById("run");
-const statusBox = document.getElementById("status");
-const checkBox = document.getElementById("check");
-const resultBox = document.getElementById("result");
+const $ = (id) => document.getElementById(id);
+const runBtn = $("run");
+let kbPromise = fetch(KNOWLEDGE_URL).then((r) => r.json());
+let current = { chart: null, analysis: null };
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function show(el, html) { el.hidden = false; el.innerHTML = html; }
 
 document.querySelectorAll("input[type=file]").forEach((input) => {
   input.addEventListener("change", () => {
@@ -66,54 +85,109 @@ function toBase64(file) {
   });
 }
 
-function show(box, html) {
-  box.hidden = false;
-  box.innerHTML = html;
+async function post(path, payload) {
+  const started = performance.now();
+  const res = await fetch(`${WORKER_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  return { res, data, seconds: ((performance.now() - started) / 1000).toFixed(1), model: res.headers.get("X-Gemini-Model") };
+}
+
+function renderAnalysis(a) {
+  const rel = [...a.relations.natal, ...a.relations.dayun, ...a.relations.liunian];
+  const wx = Object.entries(a.wuxing_count).map(([k, v]) => `${k} ${v}`).join("、");
+  const ss = Object.entries(a.shishen_count).map(([k, v]) => `<span class="tag">${esc(k)} ×${v}</span>`).join("");
+  show($("analysis"), `
+    <p><b>日主</b> ${esc(a.day_master.stem)}${esc(a.day_master.wuxing)}（${esc(a.day_master.yinyang)}）・<b>${esc(a.strength)}</b>・<b>${esc(a.ming_ge)}</b></p>
+    <p><b>五行</b> ${wx}　<b>旺我</b> ${a.wangwo.join("、")}　<b>剋我</b> ${a.kewo.join("、")}　<b>有利</b> ${a.favorable.join("、") || "—"}</p>
+    <div class="tags">${ss}</div>
+    <p><b>目前大運</b> ${a.current_dayun ? `${esc(a.current_dayun.stem + a.current_dayun.branch)}（${esc(a.current_dayun.shishen)}，${a.current_dayun.start_year}-${a.current_dayun.end_year}）` : "不在大運表範圍內"}
+    　<b>${a.liunian.year} 流年</b> ${esc(a.liunian.stem + a.liunian.branch)}（${esc(a.liunian.shishen)}）${a.suiyun_binglin ? "・歲運並臨" : ""}</p>
+    <p><b>地支關係</b></p>
+    <ul>${rel.map((r) => `<li>${esc(r.name)}（${esc(r.between)}）</li>`).join("") || "<li>無</li>"}</ul>`);
+  $("analysisJson").textContent = JSON.stringify(a, null, 2);
+}
+
+function renderReading(r) {
+  const basis = (b) => `<div class="tags">${(b || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>`;
+  const cards = (r.cards || []).map((c) => `
+    <article class="box">
+      <span class="muted">${esc(c.topic)}</span>
+      <h3>${esc(c.headline)}</h3>
+      <p>${esc(c.detail)}</p>
+      <p><b>建議：</b>${esc(c.advice)}</p>
+      ${basis(c.basis)}
+    </article>`).join("");
+  const block = (title, x) => x ? `
+    <article class="box">
+      <span class="muted">${title}</span>
+      <h3>${esc(x.headline)}</h3>
+      <p>${esc(x.detail)}</p>
+      ${basis(x.basis)}
+    </article>` : "";
+  show($("reading"), `<div class="cards">${cards}</div>${block("目前大運", r.dayun)}${block("今年流年", r.liunian)}
+    <details class="box"><summary>解讀結果 JSON</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>`);
 }
 
 runBtn.addEventListener("click", async () => {
   runBtn.disabled = true;
-  checkBox.hidden = true;
-  resultBox.hidden = true;
-  show(statusBox, "Gemini 讀取中，約需 10 到 30 秒…");
-  const started = performance.now();
+  $("check").hidden = true;
+  $("result").hidden = true;
+  $("step2").hidden = true;
+  show($("status"), "Gemini 讀取中，約需 10 到 30 秒…");
 
   try {
     const images = await Promise.all(files.map(async (f) => ({ mimeType: f.type, data: await toBase64(f) })));
-    const [res, kb] = await Promise.all([
-      fetch(`${WORKER_URL}/extract`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ images }),
-      }),
-      fetch(KNOWLEDGE_URL).then((r) => r.json()),
-    ]);
-    const data = await res.json();
-    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    const [{ res, data, seconds, model }, kb] = await Promise.all([post("/extract", { images }), kbPromise]);
 
+    $("result").hidden = false;
+    $("result").querySelector("pre").textContent = JSON.stringify(res.ok ? data : data.detail ?? data, null, 2);
     if (!res.ok) {
-      show(statusBox, `<span class="bad">失敗（HTTP ${res.status}，耗時 ${seconds} 秒）</span>：${data.error}`);
-      if (data.detail) {
-        resultBox.hidden = false;
-        resultBox.querySelector("pre").textContent = JSON.stringify(data.detail, null, 2);
-      }
+      show($("status"), `<span class="bad">失敗（HTTP ${res.status}，耗時 ${seconds} 秒）</span>：${esc(data.error)}`);
+      $("result").open = true;
       return;
     }
-    show(statusBox, `完成，耗時 ${seconds} 秒，使用模型：${res.headers.get("X-Gemini-Model") || "未知"}。今年流年：${ganzhiOfYear(new Date().getFullYear())}`);
+    show($("status"), `擷取完成，耗時 ${seconds} 秒，使用模型：${esc(model || "未知")}`);
 
     const problems = validateChart(kb, data);
-    show(
-      checkBox,
-      problems.length
-        ? `<span class="bad">發現 ${problems.length} 個疑似讀錯的地方</span><ul>${problems.map((p) => `<li>${p}</li>`).join("")}</ul>`
-        : `<span class="ok">檢查通過：干支合法，十神與藏干全部和知識庫推算一致。</span>`
-    );
-    resultBox.hidden = false;
-    resultBox.querySelector("pre").textContent = JSON.stringify(data, null, 2);
+    if (problems.length) {
+      show($("check"), `<span class="bad">發現 ${problems.length} 個疑似讀錯的地方，請重新上傳</span><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`);
+      return;
+    }
+    show($("check"), `<span class="ok">檢查通過：干支合法，十神與藏干全部和知識庫推算一致。</span>`);
+
+    current = { chart: data, analysis: analyzeChart(kb, data) };
+    renderAnalysis(current.analysis);
+    $("step2").hidden = false;
+    $("reading").hidden = true;
+    $("istatus").hidden = true;
   } catch (err) {
-    show(statusBox, `<span class="bad">連線失敗</span>：${err.message}`);
+    show($("status"), `<span class="bad">連線失敗</span>：${esc(err.message)}`);
   } finally {
     runBtn.disabled = files.some((x) => !x);
+  }
+});
+
+$("interpret").addEventListener("click", async () => {
+  const btn = $("interpret");
+  btn.disabled = true;
+  $("reading").hidden = true;
+  show($("istatus"), "從知識庫檢索相關段落，交給 Gemini 解讀中…");
+  try {
+    const { res, data, seconds, model } = await post("/interpret", current);
+    if (!res.ok) {
+      show($("istatus"), `<span class="bad">失敗（HTTP ${res.status}，耗時 ${seconds} 秒）</span>：${esc(data.error)}<pre>${esc(JSON.stringify(data.detail ?? "", null, 2))}</pre>`);
+      return;
+    }
+    show($("istatus"), `解讀完成，耗時 ${seconds} 秒，使用模型：${esc(model || "未知")}`);
+    renderReading(data);
+  } catch (err) {
+    show($("istatus"), `<span class="bad">連線失敗</span>：${esc(err.message)}`);
+  } finally {
+    btn.disabled = false;
   }
 });
 </script>

@@ -1,6 +1,10 @@
 // 命盤解讀站 Cloudflare Worker
-// 功能：接收前端上傳的三張命盤截圖，帶上擷取 prompt 呼叫 Gemini，回傳結構化的命盤 JSON。
+//
+// POST /extract    接收三張命盤截圖，呼叫 Gemini 擷取成結構化的命盤 JSON
+// POST /interpret  接收命盤與程式計算結果，從知識庫檢索相關段落（RAG），呼叫 Gemini 產生解讀卡片
+//
 // API key 只存在 Cloudflare 的環境變數 GEMINI_API_KEY，不會出現在前端或 GitHub。
+// prompt、schema、知識庫都直接讀 GitHub repo 的檔案，改 repo 就會生效，不用重新部署。
 //
 // 需要的環境變數（Cloudflare 後台 Settings → Variables and Secrets）：
 //   GEMINI_API_KEY   必填，類型選 Secret
@@ -12,27 +16,32 @@ const DEFAULT_MODEL = "gemini-3.8-flash,gemini-3.5-flash-lite";
 const DEFAULT_ORIGINS = "https://ting914.github.io";
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const MAX_TOTAL_BASE64 = 15 * 1024 * 1024; // 約 11MB 的圖片
+const MAX_INTERPRET_BODY = 64 * 1024;
+const CACHE_MS = 5 * 60 * 1000;
+const RETRYABLE = [429, 500, 503];
 
-// prompt 與 schema 直接讀 repo 裡的檔案，只維護一份，改 repo 就會生效
-let cached = null;
-let cachedAt = 0;
+// ---------- 讀取 repo 檔案（快取 5 分鐘） ----------
 
-async function loadPromptAndSchema() {
-  if (cached && Date.now() - cachedAt < 5 * 60 * 1000) return cached;
-  const [mdRes, schemaRes] = await Promise.all([
-    fetch(`${REPO_RAW}/prompts/extract_prompt.md`),
-    fetch(`${REPO_RAW}/prompts/chart_schema.json`),
-  ]);
-  if (!mdRes.ok || !schemaRes.ok) throw new Error("無法讀取 GitHub 上的 prompt 或 schema");
-  const md = await mdRes.text();
-  // extract_prompt.md 第一個 --- 之前是給人看的說明，之後才是真正的 prompt
-  const parts = md.split(/\n---\n/);
-  const prompt = (parts.length > 1 ? parts.slice(1).join("\n---\n") : md).trim();
-  const schema = await schemaRes.json();
-  cached = { prompt, schema };
-  cachedAt = Date.now();
-  return cached;
+const fileCache = new Map();
+
+async function loadRepoFile(path, asJson) {
+  const hit = fileCache.get(path);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const res = await fetch(`${REPO_RAW}/${path}`);
+  if (!res.ok) throw new Error(`無法讀取 GitHub 上的 ${path}`);
+  const value = asJson ? await res.json() : await res.text();
+  fileCache.set(path, { value, at: Date.now() });
+  return value;
 }
+
+// prompt 檔第一個 --- 之前是給人看的說明，之後才是真正的 prompt
+async function loadPrompt(path) {
+  const md = await loadRepoFile(path, false);
+  const parts = md.split(/\n---\n/);
+  return (parts.length > 1 ? parts.slice(1).join("\n---\n") : md).trim();
+}
+
+// ---------- 共用工具 ----------
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
@@ -47,12 +56,71 @@ function corsHeaders(request, env) {
   return headers;
 }
 
-function json(data, status, cors) {
+function json(data, status, headers) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
   });
 }
+
+// 依序嘗試每個模型；遇到忙碌（429）或暫時錯誤（500、503）就換下一個
+async function generateJson(env, parts, schema, { temperature, thinkingLevel }) {
+  const models = (env.GEMINI_MODEL || DEFAULT_MODEL).split(",").map((s) => s.trim()).filter(Boolean);
+  const attempts = [];
+
+  for (const model of models) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: schema,
+            temperature,
+            thinkingConfig: { thinkingLevel },
+          },
+        }),
+      }
+    );
+
+    if (res.ok) {
+      const result = await res.json();
+      const text = result?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+      try {
+        return { ok: true, model, data: JSON.parse(text) };
+      } catch {
+        console.error("Gemini 回傳的不是 JSON", model, text);
+        attempts.push({ model, gemini_status: 200, reason: "回傳內容不是 JSON" });
+        continue;
+      }
+    }
+
+    const raw = await res.text();
+    console.error("Gemini error", model, res.status, raw);
+    // 記下 Gemini 的錯誤原因，方便除錯；內容不含 API key
+    let reason = raw.slice(0, 500);
+    try {
+      reason = JSON.parse(raw)?.error?.message || reason;
+    } catch {}
+    attempts.push({ model, gemini_status: res.status, reason });
+
+    // 400、403、404 這類錯誤換模型也不會好，直接停止
+    if (!RETRYABLE.includes(res.status)) break;
+  }
+
+  return { ok: false, attempts };
+}
+
+function geminiFailure(attempts, cors) {
+  const busy = attempts.every((a) => RETRYABLE.includes(a.gemini_status));
+  const msg = busy ? "AI 目前使用人數較多，請稍後再試" : "AI 處理失敗，請稍後再試";
+  return json({ error: msg, detail: attempts }, 502, cors);
+}
+
+// ---------- /extract：截圖擷取 ----------
 
 async function handleExtract(request, env, cors) {
   let body;
@@ -77,73 +145,100 @@ async function handleExtract(request, env, cors) {
     return json({ error: "截圖檔案太大，請縮小後再上傳" }, 413, cors);
   }
 
-  const { prompt, schema } = await loadPromptAndSchema();
-  // GEMINI_MODEL 可以填多個模型，用逗號分隔；前一個忙碌或暫時錯誤時，自動改用下一個
-  const models = (env.GEMINI_MODEL || DEFAULT_MODEL).split(",").map((s) => s.trim()).filter(Boolean);
+  const [prompt, schema] = await Promise.all([
+    loadPrompt("prompts/extract_prompt.md"),
+    loadRepoFile("prompts/chart_schema.json", true),
+  ]);
+  const parts = [
+    { text: prompt },
+    ...images.map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } })),
+  ];
 
-  const callGemini = (model) => fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: prompt },
-              ...images.map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } })),
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: schema,
-          temperature: 0,
-          // 擷取不需要深度推理，調低思考程度可以加快回應
-          thinkingConfig: { thinkingLevel: "low" },
-        },
-      }),
-    }
-  );
+  // 擷取只需照抄，不需深度推理：溫度 0、低思考程度
+  const out = await generateJson(env, parts, schema, { temperature: 0, thinkingLevel: "low" });
+  if (!out.ok) return geminiFailure(out.attempts, cors);
+  return json(out.data, 200, { ...cors, "X-Gemini-Model": out.model });
+}
 
-  // 依序嘗試每個模型；遇到忙碌（429）或暫時錯誤（500、503）就換下一個
-  const attempts = [];
-  for (const model of models) {
-    const geminiRes = await callGemini(model);
+// ---------- /interpret：RAG 檢索與解讀 ----------
 
-    if (geminiRes.ok) {
-      const result = await geminiRes.json();
-      const text = result?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-      try {
-        return json(JSON.parse(text), 200, { ...cors, "X-Gemini-Model": model });
-      } catch {
-        console.error("Gemini 回傳的不是 JSON", model, text);
-        attempts.push({ model, gemini_status: 200, reason: "回傳內容不是 JSON" });
-        continue;
-      }
-    }
+// 依命盤與計算結果，從知識庫挑出這次解讀需要的段落
+function retrieve(kb, chart, analysis) {
+  const dm = analysis.day_master?.stem;
+  const shishenNeeded = new Set(Object.keys(analysis.shishen_count || {}));
+  [analysis.current_dayun?.shishen, analysis.current_dayun?.branch_shishen,
+   analysis.liunian?.shishen, analysis.liunian?.branch_shishen]
+    .filter(Boolean)
+    .forEach((s) => shishenNeeded.add(s));
 
-    const raw = await geminiRes.text();
-    console.error("Gemini error", model, geminiRes.status, raw);
-    // 記下 Gemini 的錯誤原因，方便除錯；內容不含 API key
-    let reason = raw.slice(0, 500);
-    try {
-      reason = JSON.parse(raw)?.error?.message || reason;
-    } catch {}
-    attempts.push({ model, gemini_status: geminiRes.status, reason });
+  const mingGe = String(analysis.ming_ge || "");
+  const mingGeKey = Object.keys(kb.mingge.map).find((k) => k === mingGe || k.split("／")[0] === mingGe)
+    || Object.keys(kb.mingge.map).find((k) => (kb.mingge.map[k].alias || []).includes(mingGe));
 
-    // 400、403、404 這類錯誤換模型也不會好，直接停止
-    if (![429, 500, 503].includes(geminiRes.status)) break;
+  const wxNeeded = [...(analysis.wuxing_excess || []), ...(analysis.wuxing_lack || [])];
+  const allRelations = [
+    ...(analysis.relations?.natal || []),
+    ...(analysis.relations?.dayun || []),
+    ...(analysis.relations?.liunian || []),
+  ];
+  const relationTypes = [...new Set(allRelations.map((r) => r.type))];
+
+  const glossaryTerms = ["日主", "藏干", "十神", "身強／身弱", "命格", "大運", "流年"];
+  if (analysis.suiyun_binglin) glossaryTerms.push("歲運並臨");
+
+  return {
+    日主: dm && kb.tiangan[dm] ? { [dm]: kb.tiangan[dm], 說明: kb.tiangan_note } : null,
+    十神: Object.fromEntries([...shishenNeeded].filter((s) => kb.shishen.meanings[s]).map((s) => [s, kb.shishen.meanings[s]])),
+    命格: mingGeKey ? { [mingGeKey]: kb.mingge.map[mingGeKey], 說明: kb.mingge.note } : { 說明: "命格名稱不在知識庫中，請以十神說明解讀" },
+    五行: {
+      生剋: kb.wuxing.relations,
+      旺缺: Object.fromEntries(wxNeeded.map((wx) => [wx, kb.wuxing.traits[wx]])),
+    },
+    身強弱: kb.strength,
+    地支關係: Object.fromEntries(relationTypes.map((t) => [t, kb.dizhi_relations.meaning[t]])),
+    半合規則: relationTypes.includes("半合") ? kb.dizhi_relations.banhe.note : undefined,
+    術語: Object.fromEntries(glossaryTerms.map((t) => [t, kb.glossary[t]])),
+    cards: kb.cards,
+    output_rules: kb.output_rules,
+  };
+}
+
+async function handleInterpret(request, env, cors) {
+  const text = await request.text();
+  if (text.length > MAX_INTERPRET_BODY) return json({ error: "資料太大" }, 413, cors);
+
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json({ error: "請求格式錯誤，需為 JSON" }, 400, cors);
+  }
+  const { chart, analysis } = body;
+  if (!chart?.pillars || !chart?.basic || !analysis?.day_master) {
+    return json({ error: "缺少命盤或計算結果" }, 400, cors);
   }
 
-  const busy = attempts.every((a) => [429, 500, 503].includes(a.gemini_status));
-  const msg = busy ? "AI 目前使用人數較多，請稍後再試" : "AI 讀取失敗，請稍後再試";
-  return json({ error: msg, detail: attempts }, 502, cors);
+  const [prompt, schema, kb] = await Promise.all([
+    loadPrompt("prompts/interpret_prompt.md"),
+    loadRepoFile("prompts/interpret_schema.json", true),
+    loadRepoFile("data/bazi_knowledge.json", true),
+  ]);
+
+  const context = retrieve(kb, chart, analysis);
+  const parts = [
+    { text: prompt },
+    { text: `## 命盤\n${JSON.stringify({ basic: chart.basic, pillars: chart.pillars })}` },
+    { text: `## 計算結果\n${JSON.stringify(analysis)}` },
+    { text: `## 知識庫\n${JSON.stringify(context)}` },
+  ];
+
+  // 解讀需要一點變化與推理：溫度 0.7、低思考程度（兼顧速度）
+  const out = await generateJson(env, parts, schema, { temperature: 0.7, thinkingLevel: "low" });
+  if (!out.ok) return geminiFailure(out.attempts, cors);
+  return json(out.data, 200, { ...cors, "X-Gemini-Model": out.model });
 }
+
+// ---------- 路由 ----------
 
 export default {
   async fetch(request, env) {
@@ -151,15 +246,16 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
     const { pathname } = new URL(request.url);
-    if (request.method === "POST" && pathname === "/extract") {
-      if (!env.GEMINI_API_KEY) return json({ error: "伺服器尚未設定 GEMINI_API_KEY" }, 500, cors);
-      try {
-        return await handleExtract(request, env, cors);
-      } catch (err) {
-        console.error(err);
-        return json({ error: "伺服器發生錯誤，請稍後再試" }, 500, cors);
-      }
+    const routes = { "/extract": handleExtract, "/interpret": handleInterpret };
+    const handler = request.method === "POST" ? routes[pathname] : null;
+    if (!handler) return json({ error: "找不到這個路徑" }, 404, cors);
+    if (!env.GEMINI_API_KEY) return json({ error: "伺服器尚未設定 GEMINI_API_KEY" }, 500, cors);
+
+    try {
+      return await handler(request, env, cors);
+    } catch (err) {
+      console.error(err);
+      return json({ error: "伺服器發生錯誤，請稍後再試" }, 500, cors);
     }
-    return json({ error: "找不到這個路徑" }, 404, cors);
   },
 };

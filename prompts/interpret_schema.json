@@ -1,0 +1,45 @@
+{
+  "type": "OBJECT",
+  "properties": {
+    "cards": {
+      "type": "ARRAY",
+      "description": "三大主題卡片，依序為性格、學業事業、感情人際",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "topic": { "type": "STRING", "enum": ["性格", "學業事業", "感情人際"] },
+          "headline": { "type": "STRING", "description": "一句話重點，20 字以內" },
+          "detail": { "type": "STRING", "description": "詳細說明，120 到 200 字，包含優勢與一項可留意之處" },
+          "advice": { "type": "STRING", "description": "一到兩句具體可行的建議" },
+          "basis": {
+            "type": "ARRAY",
+            "description": "這張卡依據的命盤術語，例如 日主甲木、偏印格、傷官，供網頁顯示與點擊查詢",
+            "items": { "type": "STRING" }
+          }
+        },
+        "required": ["topic", "headline", "detail", "advice", "basis"]
+      }
+    },
+    "dayun": {
+      "type": "OBJECT",
+      "description": "目前這步大運的解讀",
+      "properties": {
+        "headline": { "type": "STRING", "description": "一句話重點，20 字以內" },
+        "detail": { "type": "STRING", "description": "100 到 160 字" },
+        "basis": { "type": "ARRAY", "items": { "type": "STRING" } }
+      },
+      "required": ["headline", "detail", "basis"]
+    },
+    "liunian": {
+      "type": "OBJECT",
+      "description": "今年流年的解讀",
+      "properties": {
+        "headline": { "type": "STRING", "description": "一句話重點，20 字以內" },
+        "detail": { "type": "STRING", "description": "100 到 160 字" },
+        "basis": { "type": "ARRAY", "items": { "type": "STRING" } }
+      },
+      "required": ["headline", "detail", "basis"]
+    }
+  },
+  "required": ["cards", "dayun", "liunian"]
+}

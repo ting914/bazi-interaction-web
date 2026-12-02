@@ -84,3 +84,115 @@ export function validateChart(kb, chart) {
 
   return problems;
 }
+
+// ---------- 命盤分析：交給 AI 解讀前，先由程式算好的結果 ----------
+
+const POSITION_LABEL = { 年柱: "年支", 月柱: "月支", 日柱: "日支", 時柱: "時支" };
+
+// 找出兩組地支之間的合、半合、沖、刑。a、b 為 [{label, branch}]；同一組內比對時 b 傳 null
+function findRelations(kb, a, b) {
+  const rel = kb.dizhi_relations;
+  const found = [];
+  const pairs = [];
+  if (b) {
+    a.forEach((x) => b.forEach((y) => pairs.push([x, y])));
+  } else {
+    a.forEach((x, i) => a.slice(i + 1).forEach((y) => pairs.push([x, y])));
+  }
+  const same = (p, x, y) => (p[0] === x && p[1] === y) || (p[0] === y && p[1] === x);
+
+  for (const [x, y] of pairs) {
+    const between = `${x.label}${x.branch} × ${y.label}${y.branch}`;
+    if (rel.liuhe.some((p) => same(p, x.branch, y.branch))) {
+      found.push({ type: "合", name: `${x.branch}${y.branch}合`, between });
+    }
+    const half = rel.banhe.pairs.find((p) => same(p.pair, x.branch, y.branch));
+    if (half) found.push({ type: "半合", name: `${x.branch}${y.branch}半合，帶有${half.tendency}的傾向`, between });
+    if (rel.liuchong.some((p) => same(p, x.branch, y.branch))) {
+      found.push({ type: "沖", name: `${x.branch}${y.branch}沖`, between });
+    }
+    for (const [kind, group] of Object.entries(rel.xing)) {
+      if (kind === "note") continue;
+      const isSelf = kind === "自刑";
+      if (isSelf ? x.branch === y.branch && group.includes(x.branch)
+                 : x.branch !== y.branch && group.includes(x.branch) && group.includes(y.branch)) {
+        found.push({ type: "刑", name: isSelf ? `${x.branch}${y.branch}自刑` : `${x.branch}${y.branch}${kind}`, between });
+      }
+    }
+  }
+  return found;
+}
+
+// 以日主看某個五行屬於生我、同我、我生、我剋、剋我哪一種
+function relationOf(kb, dayWx, wx) {
+  const { sheng, ke } = kb.wuxing.relations;
+  if (wx === dayWx) return "同我";
+  if (sheng[wx] === dayWx) return "生我";
+  if (sheng[dayWx] === wx) return "我生";
+  if (ke[dayWx] === wx) return "我剋";
+  return "剋我";
+}
+
+export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
+  const day = chart.pillars.find((p) => p.position === "日柱");
+  const dm = day.stem;
+  const dayWx = kb.tiangan[dm].wuxing;
+
+  // 五行分布：四柱天干加地支本身的五行，共 8 個字
+  const wuxingCount = { 木: 0, 火: 0, 土: 0, 金: 0, 水: 0 };
+  chart.pillars.forEach((p) => {
+    wuxingCount[kb.tiangan[p.stem].wuxing] += 1;
+    wuxingCount[kb.dizhi[p.branch].wuxing] += 1;
+  });
+  const excess = Object.keys(wuxingCount).filter((k) => wuxingCount[k] >= 3);
+  const lack = Object.keys(wuxingCount).filter((k) => wuxingCount[k] === 0);
+
+  // 十神分布：日主以外的天干，加上全部藏干
+  const shishenCount = {};
+  const add = (s) => { shishenCount[s] = (shishenCount[s] || 0) + 1; };
+  chart.pillars.forEach((p) => {
+    if (p.position !== "日柱") add(computeShishen(kb, dm, p.stem));
+    kb.dizhi[p.branch].canggan.forEach((h) => add(computeShishen(kb, dm, h)));
+  });
+
+  // 旺我、剋我，以及依身強弱判斷有利與否
+  const elements = Object.keys(wuxingCount);
+  const wangwo = elements.filter((wx) => ["生我", "同我"].includes(relationOf(kb, dayWx, wx)));
+  const kewo = elements.filter((wx) => relationOf(kb, dayWx, wx) === "剋我");
+  const strength = chart.basic.strength.includes("弱") ? "身弱" : chart.basic.strength.includes("強") ? "身強" : chart.basic.strength;
+  const favorable = strength === "身弱" ? wangwo : strength === "身強" ? elements.filter((wx) => !wangwo.includes(wx)) : [];
+
+  // 目前大運與今年流年
+  const dayun = chart.dayun.find((d) => year >= d.start_year && year <= d.end_year) || null;
+  const lnGz = ganzhiOfYear(year);
+  const liunian = { year, stem: lnGz[0], branch: lnGz[1], shishen: computeShishen(kb, dm, lnGz[0]) };
+  const suiyunBinglin = Boolean(dayun && dayun.stem === liunian.stem && dayun.branch === liunian.branch);
+
+  // 地支關係
+  const natal = chart.pillars.map((p) => ({ label: POSITION_LABEL[p.position], branch: p.branch }));
+  const relations = {
+    natal: findRelations(kb, natal, null),
+    dayun: dayun ? findRelations(kb, [{ label: "大運", branch: dayun.branch }], natal) : [],
+    liunian: [
+      ...findRelations(kb, [{ label: "流年", branch: liunian.branch }], natal),
+      ...(dayun ? findRelations(kb, [{ label: "流年", branch: liunian.branch }], [{ label: "大運", branch: dayun.branch }]) : []),
+    ],
+  };
+
+  return {
+    day_master: { stem: dm, wuxing: dayWx, yinyang: kb.tiangan[dm].yinyang },
+    strength,
+    ming_ge: chart.basic.ming_ge,
+    wuxing_count: wuxingCount,
+    wuxing_excess: excess,
+    wuxing_lack: lack,
+    shishen_count: shishenCount,
+    wangwo,
+    kewo,
+    favorable,
+    current_dayun: dayun ? { ...dayun, branch_shishen: computeShishen(kb, dm, kb.dizhi[dayun.branch].canggan[0]) } : null,
+    liunian: { ...liunian, branch_shishen: computeShishen(kb, dm, kb.dizhi[liunian.branch].canggan[0]) },
+    suiyun_binglin: suiyunBinglin,
+    relations,
+  };
+}
