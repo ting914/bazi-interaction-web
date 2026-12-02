@@ -143,7 +143,7 @@ $("#startBtn").addEventListener("click", async () => {
   const btn = $("#startBtn");
   btn.disabled = true;
   btn.textContent = "讀取中…";
-  showNotice('<span><span class="loading-dot"></span>Gemini 正在讀取你的截圖，約需 10 到 30 秒。</span>');
+  showNotice('<span><span class="loading-dot"></span>讀取中…</span>');
 
   try {
     const images = await Promise.all(state.files.map(async (f) => ({ mimeType: f.type, data: await toBase64(f) })));
