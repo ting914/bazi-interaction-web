@@ -14,13 +14,15 @@ const state = {
   reading: null,
   readingStatus: "idle", // idle | loading | done | error
   readingError: "",
+  dayunTexts: null, // { [start_year]: { headline, detail, advice } }
+  dayunStatus: "idle",
   term: "日主",
   dayunIndex: null,
 };
 
 function save() {
   try {
-    sessionStorage.setItem(STORE_KEY, JSON.stringify({ chart: state.chart, analysis: state.analysis, reading: state.reading }));
+    sessionStorage.setItem(STORE_KEY, JSON.stringify({ chart: state.chart, analysis: state.analysis, reading: state.reading, dayunTexts: state.dayunTexts }));
   } catch {}
 }
 function restore() {
@@ -31,6 +33,8 @@ function restore() {
       state.analysis = s.analysis;
       state.reading = s.reading || null;
       state.readingStatus = s.reading ? "done" : "idle";
+      state.dayunTexts = s.dayunTexts || null;
+      state.dayunStatus = s.dayunTexts ? "done" : "idle";
     }
   } catch {}
 }
@@ -168,11 +172,14 @@ $("#startBtn").addEventListener("click", async () => {
     state.analysis = analyzeChart(state.kb, data);
     state.reading = null;
     state.readingStatus = "idle";
+    state.dayunTexts = null;
+    state.dayunStatus = "idle";
     state.term = "日主";
     state.dayunIndex = null;
     save();
     $("#uploadNotice").hidden = true;
     startInterpret();
+    startDayun();
     location.hash = "#chart";
   } catch (err) {
     showNotice(`<b>連線失敗</b><span>${esc(err.message)}，請確認網路後再試一次。</span>`, "error");
@@ -200,6 +207,23 @@ async function startInterpret() {
   rerenderResults();
 }
 
+// 目前以外的大運，和主要解讀同時在背景產生
+async function startDayun() {
+  if (!state.chart || state.dayunStatus === "loading") return;
+  state.dayunStatus = "loading";
+  rerenderResults();
+  try {
+    const { ok, data } = await post("/dayun", { chart: state.chart, analysis: state.analysis });
+    if (!ok || !Array.isArray(data.steps)) throw new Error(data.error || "大運解讀失敗");
+    state.dayunTexts = Object.fromEntries(data.steps.map((x) => [x.start_year, x]));
+    state.dayunStatus = "done";
+    save();
+  } catch {
+    state.dayunStatus = "error";
+  }
+  rerenderResults();
+}
+
 function rerenderResults() {
   const view = (location.hash || "").slice(1);
   if (view === "reading") renderReading();
@@ -219,6 +243,7 @@ function readingPlaceholder(lines = 4) {
 
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-retry]")) startInterpret();
+  if (e.target.closest("[data-retry-dayun]")) startDayun();
 });
 
 // ---------- 4.1 命盤 ----------
@@ -413,7 +438,17 @@ function renderLuck() {
       ? `<h3>${esc(r.dayun.headline)}</h3><p>${esc(r.dayun.detail)}</p><p class="advice"><b>建議</b>　${esc(r.dayun.advice || "")}</p><span class="src">由 Gemini 依命盤與知識庫生成</span>`
       : readingPlaceholder(4);
   } else if (sel) {
-    body = `<h3>${esc(sel.headline)}</h3><p>${esc(sel.summary)}</p><p style="font-size: 15px; color: var(--muted)">五行：${esc(wuxingText(sel.wuxing))}。</p><span class="src">依命理知識庫整理（${esc(sel.life_stage)}階段）；目前這一步大運另有 AI 詳細解讀</span>`;
+    const t = state.dayunTexts?.[sel.start_year];
+    if (t) {
+      body = `<h3>${esc(t.headline)}</h3><p>${esc(t.detail)}</p><p class="advice"><b>建議</b>　${esc(t.advice)}</p><span class="src">由 Gemini 依命盤與知識庫生成</span>`;
+    } else if (state.dayunStatus === "error") {
+      // AI 失敗時先顯示知識庫整理的內容，並提供重試
+      body = `<h3>${esc(sel.headline)}</h3><p>${esc(sel.summary)}</p>
+        <div class="notice error"><span>這一步的 AI 解讀暫時無法產生，上面是依知識庫整理的簡要說明。</span>
+        <div><button class="btn-line" type="button" data-retry-dayun>重新產生大運解讀</button></div></div>`;
+    } else {
+      body = readingPlaceholder(3);
+    }
   }
 
   const years = sel ? Array.from({ length: sel.end_year - sel.start_year + 1 }, (_, k) => sel.start_year + k) : [];
@@ -472,4 +507,5 @@ kbReady.then(() => {
   const view = (location.hash || "").slice(1);
   if (["chart", "reading", "luck"].includes(view)) route();
   if (state.chart && !state.reading) startInterpret();
+  if (state.chart && !state.dayunTexts) startDayun();
 });

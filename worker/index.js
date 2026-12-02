@@ -2,6 +2,7 @@
 //
 // POST /extract    接收三張命盤截圖，呼叫 Gemini 擷取成結構化的命盤 JSON
 // POST /interpret  接收命盤與程式計算結果，從知識庫檢索相關段落（RAG），呼叫 Gemini 產生解讀卡片
+// POST /dayun      為目前以外的每一步大運產生解讀（與 /interpret 同時在背景執行）
 //
 // API key 只存在 Cloudflare 的環境變數 GEMINI_API_KEY，不會出現在前端或 GitHub。
 // prompt、schema、知識庫都直接讀 GitHub repo 的檔案，改 repo 就會生效，不用重新部署。
@@ -261,6 +262,76 @@ async function handleInterpret(request, env, cors) {
   return json(out.data, 200, { ...cors, "X-Gemini-Model": out.model });
 }
 
+// ---------- /dayun：其他大運解讀 ----------
+
+async function handleDayun(request, env, cors) {
+  const text = await request.text();
+  if (text.length > MAX_INTERPRET_BODY) return json({ error: "資料太大" }, 413, cors);
+
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json({ error: "請求格式錯誤，需為 JSON" }, 400, cors);
+  }
+  const { chart, analysis } = body;
+  const steps = (analysis?.dayun_steps || []).filter((d) => !d.is_current);
+  if (!chart?.basic || !analysis?.day_master || !steps.length) {
+    return json({ error: "缺少命盤或大運資料" }, 400, cors);
+  }
+
+  const [prompt, schema, kb] = await Promise.all([
+    loadPrompt("prompts/dayun_prompt.md"),
+    loadRepoFile("prompts/dayun_schema.json", true),
+    loadRepoFile("data/bazi_knowledge.json", true),
+  ]);
+
+  // 檢索：這幾步大運會用到的十神、地支關係，以及人生階段的參考方向
+  const shishenNeeded = new Set(steps.flatMap((d) => [d.shishen, d.branch_shishen]).filter(Boolean));
+  const relationTypes = new Set(steps.flatMap((d) => (d.relations || []).map((r) => r.type)));
+  const context = {
+    十神: Object.fromEntries([...shishenNeeded].filter((s) => kb.shishen.meanings[s]).map((s) => [s, kb.shishen.meanings[s]])),
+    地支關係: Object.fromEntries([...relationTypes].map((t) => [t, kb.dizhi_relations.meaning[t]])),
+    半合規則: relationTypes.has("半合") ? kb.dizhi_relations.banhe.note : undefined,
+    身強弱: kb.strength,
+    大運: kb.glossary["大運"],
+    dayun_guide: {
+      note: kb.dayun_guide.note,
+      stages: kb.dayun_guide.stages,
+      shishen: Object.fromEntries([...shishenNeeded].filter((s) => kb.dayun_guide.shishen[s]).map((s) => [s, kb.dayun_guide.shishen[s]])),
+    },
+    output_rules: kb.output_rules,
+  };
+
+  const summary = {
+    日主: analysis.day_master,
+    命格: analysis.ming_ge,
+    身強弱: analysis.strength,
+    有利五行: analysis.favorable,
+  };
+  const stepData = steps.map((d) => ({
+    start_year: d.start_year,
+    period_text: d.period_text,
+    life_stage: d.life_stage,
+    干支: d.stem + d.branch,
+    天干十神: d.shishen,
+    地支十神: d.branch_shishen,
+    五行對日主: d.wuxing,
+    與命盤的地支關係: (d.relations || []).map((r) => r.name),
+  }));
+
+  const parts = [
+    { text: prompt },
+    { text: `## 命盤摘要\n${JSON.stringify(summary)}` },
+    { text: `## 要解讀的大運\n${JSON.stringify(stepData)}` },
+    { text: `## 知識庫\n${JSON.stringify(context)}` },
+  ];
+
+  const out = await generateJson(env, parts, schema, { temperature: 0.7, thinkingLevel: "low" });
+  if (!out.ok) return geminiFailure(out.attempts, cors);
+  return json(out.data, 200, { ...cors, "X-Gemini-Model": out.model });
+}
+
 // ---------- 路由 ----------
 
 export default {
@@ -269,7 +340,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
     const { pathname } = new URL(request.url);
-    const routes = { "/extract": handleExtract, "/interpret": handleInterpret };
+    const routes = { "/extract": handleExtract, "/interpret": handleInterpret, "/dayun": handleDayun };
     const handler = request.method === "POST" ? routes[pathname] : null;
     if (!handler) return json({ error: "找不到這個路徑" }, 404, cors);
     if (!env.GEMINI_API_KEY) return json({ error: "伺服器尚未設定 GEMINI_API_KEY" }, 500, cors);

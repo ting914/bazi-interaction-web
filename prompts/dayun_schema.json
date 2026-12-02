@@ -1,0 +1,20 @@
+{
+  "type": "OBJECT",
+  "properties": {
+    "steps": {
+      "type": "ARRAY",
+      "description": "依輸入順序，每一步大運一筆",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "start_year": { "type": "INTEGER", "description": "照抄輸入中該步大運的 start_year" },
+          "headline": { "type": "STRING", "description": "一句話重點，20 字以內，不放術語，每步不同" },
+          "detail": { "type": "STRING", "description": "80 到 120 字；第一句照抄 period_text；依 life_stage 調整內容" },
+          "advice": { "type": "STRING", "description": "一句符合該年紀、具體可行的建議" }
+        },
+        "required": ["start_year", "headline", "detail", "advice"]
+      }
+    }
+  },
+  "required": ["steps"]
+}

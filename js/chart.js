@@ -183,6 +183,7 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     ],
   };
 
+
   // 大運、流年的五行對日主是幫助還是消耗，依身強弱判斷有利與否
   const wuxingNote = (stem, branch) => {
     const parts = [...new Set([kb.tiangan[stem].wuxing, kb.dizhi[branch].wuxing])].map((wx) => {
@@ -200,6 +201,7 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     period_text: `${d.start_year} 到 ${d.end_year} 年（約 ${d.start_age} 到 ${d.start_age + 9} 歲）`,
     ...(({ headline, text, stage }) => ({ headline, summary: text, life_stage: stage }))(describeDayun(kb, dm, d)),
     wuxing: wuxingNote(d.stem, d.branch),
+    relations: findRelations(kb, [{ label: "大運", branch: d.branch }], natal),
   }));
 
   return {
