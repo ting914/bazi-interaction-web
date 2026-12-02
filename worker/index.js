@@ -18,7 +18,10 @@ const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const MAX_TOTAL_BASE64 = 15 * 1024 * 1024; // 約 11MB 的圖片
 const MAX_INTERPRET_BODY = 64 * 1024;
 const CACHE_MS = 5 * 60 * 1000;
-const RETRYABLE = [429, 500, 503];
+// 這些狀態代表模型忙碌、暫時錯誤或逾時，換下一個模型可能就會成功
+const RETRYABLE = [429, 500, 502, 503, 504, 524, "timeout"];
+// 每個模型最多等這麼久，超過就換下一個，避免卡在忙碌的模型上
+const MODEL_TIMEOUT_MS = 25 * 1000;
 
 // ---------- 讀取 repo 檔案（快取 5 分鐘） ----------
 
@@ -69,25 +72,45 @@ async function generateJson(env, parts, schema, { temperature, thinkingLevel }) 
   const attempts = [];
 
   for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: schema,
-            temperature,
-            thinkingConfig: { thinkingLevel },
-          },
-        }),
-      }
-    );
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+    let res;
+    let result;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: schema,
+              temperature,
+              thinkingConfig: { thinkingLevel },
+            },
+          }),
+          signal: controller.signal,
+        }
+      );
+      // 回應內容也要在時限內讀完
+      if (res.ok) result = await res.json();
+    } catch (err) {
+      clearTimeout(timer);
+      const timedOut = err?.name === "AbortError";
+      console.error("Gemini fetch failed", model, err);
+      attempts.push({
+        model,
+        gemini_status: timedOut ? "timeout" : "network",
+        reason: timedOut ? `超過 ${MODEL_TIMEOUT_MS / 1000} 秒沒有回應` : String(err?.message || err),
+      });
+      if (timedOut) continue;
+      break;
+    }
+    clearTimeout(timer);
 
     if (res.ok) {
-      const result = await res.json();
       const text = result?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
       try {
         return { ok: true, model, data: JSON.parse(text) };
