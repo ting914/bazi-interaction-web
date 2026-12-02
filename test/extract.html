@@ -128,7 +128,10 @@ function renderReading(r) {
       <p>${esc(x.detail)}</p>
       ${basis(x.basis)}
     </article>` : "";
-  show($("reading"), `<div class="cards">${cards}</div>${block("目前大運", r.dayun)}${block("今年流年", r.liunian)}
+  const a = current.analysis;
+  const dayunTitle = a.current_dayun ? `目前大運｜${a.current_dayun.period_text}` : "目前大運";
+  const liunianTitle = `今年流年｜${a.liunian.period_text}`;
+  show($("reading"), `<div class="cards">${cards}</div>${block(esc(dayunTitle), r.dayun)}${block(esc(liunianTitle), r.liunian)}
     <details class="box"><summary>解讀結果 JSON</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>`);
 }
 

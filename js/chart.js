@@ -190,8 +190,19 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     wangwo,
     kewo,
     favorable,
-    current_dayun: dayun ? { ...dayun, branch_shishen: computeShishen(kb, dm, kb.dizhi[dayun.branch].canggan[0]) } : null,
-    liunian: { ...liunian, branch_shishen: computeShishen(kb, dm, kb.dizhi[liunian.branch].canggan[0]) },
+    current_dayun: dayun
+      ? {
+          ...dayun,
+          branch_shishen: computeShishen(kb, dm, kb.dizhi[dayun.branch].canggan[0]),
+          // 給 AI 照抄、也給網頁顯示的期間文字，避免 AI 自己算錯年份
+          period_text: `${dayun.start_year} 到 ${dayun.end_year} 年（約 ${dayun.start_age} 到 ${dayun.start_age + 9} 歲）`,
+        }
+      : null,
+    liunian: {
+      ...liunian,
+      branch_shishen: computeShishen(kb, dm, kb.dizhi[liunian.branch].canggan[0]),
+      period_text: `${year} 年`,
+    },
     suiyun_binglin: suiyunBinglin,
     relations,
   };
