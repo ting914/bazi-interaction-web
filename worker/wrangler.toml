@@ -1,4 +1,5 @@
-# 用 Wrangler 指令部署時才需要這個檔案；用 Cloudflare 網頁後台部署可以忽略
+# Cloudflare 連結 GitHub 自動部署（Workers Builds）時會讀這個檔案；name 必須和 Cloudflare 上的 Worker 名稱一致
+# 注意：每次自動部署，[vars] 會覆蓋後台設定的同名變數；Secret（GEMINI_API_KEY）不受影響
 name = "bazi-interaction-web"
 main = "index.js"
 compatibility_date = "2026-12-01"
