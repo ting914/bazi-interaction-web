@@ -4,11 +4,11 @@
 //
 // 需要的環境變數（Cloudflare 後台 Settings → Variables and Secrets）：
 //   GEMINI_API_KEY   必填，類型選 Secret
-//   GEMINI_MODEL     選填，預設 gemini-3.8-flash
+//   GEMINI_MODEL     選填，可填多個模型用逗號分隔，依序備援；預設 gemini-3.8-flash,gemini-3.5-flash-lite
 //   ALLOWED_ORIGINS  選填，允許呼叫的網址，多個用逗號分隔，預設 https://ting914.github.io
 
 const REPO_RAW = "https://raw.githubusercontent.com/ting914/bazi-interaction-web/main";
-const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_MODEL = "gemini-3.8-flash,gemini-3.5-flash-lite";
 const DEFAULT_ORIGINS = "https://ting914.github.io";
 const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp"];
 const MAX_TOTAL_BASE64 = 15 * 1024 * 1024; // 約 11MB 的圖片
@@ -40,6 +40,7 @@ function corsHeaders(request, env) {
   const headers = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Expose-Headers": "X-Gemini-Model",
     "Vary": "Origin",
   };
   if (allowed.includes(origin)) headers["Access-Control-Allow-Origin"] = origin;
@@ -77,9 +78,10 @@ async function handleExtract(request, env, cors) {
   }
 
   const { prompt, schema } = await loadPromptAndSchema();
-  const model = env.GEMINI_MODEL || DEFAULT_MODEL;
+  // GEMINI_MODEL 可以填多個模型，用逗號分隔；前一個忙碌或暫時錯誤時，自動改用下一個
+  const models = (env.GEMINI_MODEL || DEFAULT_MODEL).split(",").map((s) => s.trim()).filter(Boolean);
 
-  const callGemini = () => fetch(
+  const callGemini = (model) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
@@ -108,33 +110,39 @@ async function handleExtract(request, env, cors) {
     }
   );
 
-  let geminiRes = await callGemini();
-  // Google 伺服器暫時錯誤或忙碌（500、503）時，等 2 秒自動重試一次
-  if (geminiRes.status === 500 || geminiRes.status === 503) {
-    await new Promise((r) => setTimeout(r, 2000));
-    geminiRes = await callGemini();
-  }
+  // 依序嘗試每個模型；遇到忙碌（429）或暫時錯誤（500、503）就換下一個
+  const attempts = [];
+  for (const model of models) {
+    const geminiRes = await callGemini(model);
 
-  if (!geminiRes.ok) {
+    if (geminiRes.ok) {
+      const result = await geminiRes.json();
+      const text = result?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+      try {
+        return json(JSON.parse(text), 200, { ...cors, "X-Gemini-Model": model });
+      } catch {
+        console.error("Gemini 回傳的不是 JSON", model, text);
+        attempts.push({ model, gemini_status: 200, reason: "回傳內容不是 JSON" });
+        continue;
+      }
+    }
+
     const raw = await geminiRes.text();
-    console.error("Gemini error", geminiRes.status, raw);
-    // 把 Gemini 的錯誤原因一起回傳，方便除錯；內容不含 API key
+    console.error("Gemini error", model, geminiRes.status, raw);
+    // 記下 Gemini 的錯誤原因，方便除錯；內容不含 API key
     let reason = raw.slice(0, 500);
     try {
       reason = JSON.parse(raw)?.error?.message || reason;
     } catch {}
-    const msg = geminiRes.status === 429 ? "目前使用人數較多，請稍後再試" : "AI 讀取失敗，請稍後再試";
-    return json({ error: msg, detail: { gemini_status: geminiRes.status, model, reason } }, 502, cors);
+    attempts.push({ model, gemini_status: geminiRes.status, reason });
+
+    // 400、403、404 這類錯誤換模型也不會好，直接停止
+    if (![429, 500, 503].includes(geminiRes.status)) break;
   }
 
-  const result = await geminiRes.json();
-  const text = result?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-  try {
-    return json(JSON.parse(text), 200, cors);
-  } catch {
-    console.error("Gemini 回傳的不是 JSON", text);
-    return json({ error: "AI 回傳格式錯誤，請重新上傳" }, 502, cors);
-  }
+  const busy = attempts.every((a) => [429, 500, 503].includes(a.gemini_status));
+  const msg = busy ? "AI 目前使用人數較多，請稍後再試" : "AI 讀取失敗，請稍後再試";
+  return json({ error: msg, detail: attempts }, 502, cors);
 }
 
 export default {

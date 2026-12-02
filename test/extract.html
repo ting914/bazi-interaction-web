@@ -99,7 +99,7 @@ runBtn.addEventListener("click", async () => {
       }
       return;
     }
-    show(statusBox, `完成，耗時 ${seconds} 秒。今年流年：${ganzhiOfYear(new Date().getFullYear())}`);
+    show(statusBox, `完成，耗時 ${seconds} 秒，使用模型：${res.headers.get("X-Gemini-Model") || "未知"}。今年流年：${ganzhiOfYear(new Date().getFullYear())}`);
 
     const problems = validateChart(kb, data);
     show(
