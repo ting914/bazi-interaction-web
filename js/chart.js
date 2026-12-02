@@ -198,7 +198,7 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
     is_current: d === dayun,
     branch_shishen: computeShishen(kb, dm, kb.dizhi[d.branch].canggan[0]),
     period_text: `${d.start_year} 到 ${d.end_year} 年（約 ${d.start_age} 到 ${d.start_age + 9} 歲）`,
-    summary: describeDayun(kb, dm, d),
+    ...(({ headline, text, stage }) => ({ headline, summary: text, life_stage: stage }))(describeDayun(kb, dm, d)),
     wuxing: wuxingNote(d.stem, d.branch),
   }));
 
@@ -221,6 +221,7 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
           // 給 AI 照抄、也給網頁顯示的期間文字，避免 AI 自己算錯年份
           period_text: `${dayun.start_year} 到 ${dayun.end_year} 年（約 ${dayun.start_age} 到 ${dayun.start_age + 9} 歲）`,
           wuxing: wuxingNote(dayun.stem, dayun.branch),
+          life_stage: lifeStage(kb, dayun.start_age).label,
         }
       : null,
     liunian: {
@@ -235,17 +236,20 @@ export function analyzeChart(kb, chart, year = new Date().getFullYear()) {
   };
 }
 
-// 非目前大運的說明：不經 AI，直接用知識庫的十神說明組成，點開時立即顯示
+// 依大運起始年齡判斷人生階段（取這十年的中間年齡）
+export function lifeStage(kb, startAge) {
+  const mid = startAge + 5;
+  return kb.dayun_guide.stages.find((s) => mid <= s.max_age) || kb.dayun_guide.stages.at(-1);
+}
+
+// 每一步大運的標題與說明：不經 AI，依十神與人生階段從知識庫組成，點開時立即顯示
 export function describeDayun(kb, dayStem, step) {
   const stemSS = computeShishen(kb, dayStem, step.stem);
-  const branchSS = computeShishen(kb, dayStem, kb.dizhi[step.branch].canggan[0]);
-  const a = kb.shishen.meanings[stemSS];
-  const b = kb.shishen.meanings[branchSS];
-  if (!a) return "";
-  const kw = a.keywords.slice(0, 2).join("、");
-  let text = `這十年的主題偏向「${kw}」：${a.personality}。在學業與工作上，${a.career}。`;
-  if (b) text += `在人際相處上，${b.relationship}。`;
-  return text;
+  const g = kb.dayun_guide.shishen[stemSS];
+  const stage = lifeStage(kb, step.start_age);
+  if (!g) return { headline: "", text: "", stage: stage.label };
+  const [a, b] = stage.focus.map((k) => g[k]);
+  return { headline: g.headline, text: `${stage.intro}${a}；${b}。`, stage: stage.label };
 }
 
 // 術語表「在你的命盤裡」的說明文字，由程式依命盤產生

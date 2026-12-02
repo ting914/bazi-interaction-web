@@ -273,7 +273,7 @@ function renderChart() {
       <div>
         <span class="kicker">Step four — Your chart</span>
         <h1 class="h1">你的命盤<span class="dot">。</span></h1>
-        <p class="lede">這是 AI 從截圖讀出的四柱。帶虛線的字都能點，旁邊會換成那個術語的白話說明。</p>
+        <p class="lede">這是 AI 從截圖讀出的四柱。帶虛線的字都能點，旁邊會換成該術語的白話說明。</p>
       </div>
       <span class="chip">✓ 干支與十神檢查通過</span>
     </div>
@@ -337,7 +337,7 @@ function renderReading() {
 
   const cards = topics.map((t, i) => {
     const c = cardFor(t);
-    const head = `<span class="top"><span class="label">${t}</span><span class="num">${i + 1}.</span></span>`;
+    const head = `<span class="top"><span class="label">${t}</span></span>`;
     if (!c) return `<article class="card">${head}${readingPlaceholder(5)}</article>`;
     return `<article class="card">${head}
       <h2>${esc(c.headline)}</h2>
@@ -352,7 +352,6 @@ function renderReading() {
     <div class="hero tight">
       <span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px"><span class="kicker">Step four — The reading</span><span class="label gold" style="letter-spacing: .2em">${esc(chart.basic.day_master)}日主・${esc(chart.basic.ming_ge)}・${esc(a.strength)}</span></span>
       <h1 class="h1">AI 為你讀出的三個面向<span class="dot">。</span></h1>
-      <p class="lede">每一篇先給一句重點，再接完整說明與建議。</p>
     </div>
     <div class="cards">${cards}</div>
 
@@ -414,7 +413,7 @@ function renderLuck() {
       ? `<h3>${esc(r.dayun.headline)}</h3><p>${esc(r.dayun.detail)}</p><p class="advice"><b>建議</b>　${esc(r.dayun.advice || "")}</p><span class="src">由 Gemini 依命盤與知識庫生成</span>`
       : readingPlaceholder(4);
   } else if (sel) {
-    body = `<p>${esc(sel.summary)}</p><p style="font-size: 15px; color: var(--muted)">五行：${esc(wuxingText(sel.wuxing))}。</p><span class="src">依命理知識庫的十神說明整理；目前這一步大運另有 AI 詳細解讀</span>`;
+    body = `<h3>${esc(sel.headline)}</h3><p>${esc(sel.summary)}</p><p style="font-size: 15px; color: var(--muted)">五行：${esc(wuxingText(sel.wuxing))}。</p><span class="src">依命理知識庫整理（${esc(sel.life_stage)}階段）；目前這一步大運另有 AI 詳細解讀</span>`;
   }
 
   const years = sel ? Array.from({ length: sel.end_year - sel.start_year + 1 }, (_, k) => sel.start_year + k) : [];

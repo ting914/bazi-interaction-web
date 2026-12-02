@@ -15,9 +15,11 @@
 
   <!-- 封面以外的頁面共用的頁首，由 app.js 依目前頁面更新 -->
   <header class="masthead" id="masthead" hidden>
-    <div><a class="brand" href="#cover">命盤解讀</a></div>
+    <div class="bar-row">
+      <a class="brand" href="#cover">命盤解讀</a>
+      <ol class="steps" aria-label="進度" id="steps"></ol>
+    </div>
     <div class="double-rule"></div>
-    <ol class="steps" aria-label="進度" id="steps"></ol>
     <nav class="subnav" aria-label="結果頁面" id="subnav" hidden>
       <a href="#chart">4.1 命盤</a>
       <a href="#reading">4.2 三大主題</a>
