@@ -59,7 +59,9 @@ export function validateChart(kb, chart) {
     }
     const expectHidden = kb.dizhi[p.branch].canggan;
     const gotHidden = (p.hidden || []).map((h) => h.stem);
-    if (expectHidden.join() !== gotHidden.join()) {
+    // 藏干的排列順序各家版本不同（例如巳有「丙戊庚」與「丙庚戊」），只比對藏了哪些天干
+    const sameSet = (x, y) => x.length === y.length && [...x].sort().join() === [...y].sort().join();
+    if (!sameSet(expectHidden, gotHidden)) {
       problems.push(`${p.position}藏干讀到「${gotHidden.join("")}」，${p.branch}應藏「${expectHidden.join("")}」`);
     } else {
       p.hidden.forEach((h) => {
