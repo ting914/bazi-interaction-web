@@ -1,6 +1,7 @@
 // 命盤解讀站：單頁式網站主程式
-// 流程：上傳三張截圖 → /extract 擷取 → 知識庫檢查 → 程式計算 → 背景呼叫 /interpret 解讀
-// 大運流年可以分 1 到 4 張截，上傳前會在瀏覽器拼成一張（見 upload.js）
+// 流程：1 排盤（到算命網）→ 2 截圖上傳（三張，大運流年可分段）→ /extract 擷取 → 知識庫檢查 → 程式計算
+//       → 3 看結果（命盤、三大主題、大運流年），/interpret 與 /dayun 在背景同時產生解讀
+// 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
 import { WORKER_URL, KNOWLEDGE_URL } from "./config.js";
 import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js";
 import { prepareImages, MAX_PIECES } from "./upload.js";
@@ -8,9 +9,14 @@ import { prepareImages, MAX_PIECES } from "./upload.js";
 // ---------- 狀態 ----------
 
 const STORE_KEY = "bazi-session-v1";
+const SITE = "https://www.suanming.com.tw/";
 const state = {
   kb: null,
-  files: [null, null, null], // 第三格是 File 陣列（大運流年的分段截圖）
+  opened: false, // 第 1 步是否按過「打開算命網」
+  device: detectDevice(),
+  files: [[], [], []], // 每格是 [{ file, url }]；第三格（大運流年）可有多張
+  extracting: false,
+  extractFailed: false, // 上次讀取失敗或檢查沒通過，「現在請你」改成請使用者換圖
   chart: null,
   analysis: null,
   reading: null,
@@ -20,6 +26,9 @@ const state = {
   dayunStatus: "idle",
   term: "日主",
   dayunIndex: null,
+  coachSeen: false, // 命盤頁「虛線的字都能點」提示
+  seen: { reading: false, luck: false }, // 解讀完成後是否看過，用來標「還沒看」
+  toasted: { reading: false, luck: false },
 };
 
 function save() {
@@ -37,6 +46,9 @@ function restore() {
       state.readingStatus = s.reading ? "done" : "idle";
       state.dayunTexts = s.dayunTexts || null;
       state.dayunStatus = s.dayunTexts ? "done" : "idle";
+      state.coachSeen = true;
+      state.seen = { reading: true, luck: true };
+      state.toasted = { reading: true, luck: true };
     }
   } catch {}
 }
@@ -48,6 +60,8 @@ const kbReady = fetch(KNOWLEDGE_URL).then((r) => r.json()).then((kb) => (state.k
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const currentView = () => (location.hash || "#cover").slice(1);
 
 async function post(path, payload) {
   const res = await fetch(`${WORKER_URL}${path}`, {
@@ -60,21 +74,40 @@ async function post(path, payload) {
   return { ok: res.ok, status: res.status, data };
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function detectDevice() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return "iphone";
+  if (/Android/.test(ua)) return "android";
+  if (/Macintosh/.test(ua)) return navigator.maxTouchPoints > 1 ? "iphone" : "mac";
+  return "windows";
+}
+const isPhone = () => state.device === "iphone" || state.device === "android";
+
+// 「現在請你」框的內容
+function todo({ now = "現在請你", what, sub = "", acts = "" }) {
+  return `<div class="say"><span class="now">${now}</span><span class="what">${what}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</div>${acts ? `<div class="acts">${acts}</div>` : ""}`;
+}
 
 // ---------- 路由 ----------
 
 const RESULT_VIEWS = ["chart", "reading", "luck"];
-const STEP_NAMES = ["排盤", "截圖", "上傳", "看結果"];
-const STEP_LINKS = ["#step1", "#step2", "#step3", "#chart"];
+const STEPS = [
+  { name: "排盤", href: "#step1" },
+  { name: "截圖上傳", href: "#step2" },
+  { name: "看結果", href: "#chart" },
+];
 
 function route() {
-  let view = (location.hash || "#cover").slice(1);
+  let view = currentView();
+  if (view === "step3") {
+    // 舊版的上傳頁網址
+    view = "step2";
+    history.replaceState(null, "", "#step2");
+  }
   if (!$(`[data-view="${view}"]`)) view = "cover";
   if (RESULT_VIEWS.includes(view) && !state.chart) {
-    showNotice("請先上傳三張截圖，才能看到結果。", "info");
-    view = "step3";
-    history.replaceState(null, "", "#step3");
+    view = state.files.some((f) => f.length) ? "step2" : "step1";
+    history.replaceState(null, "", `#${view}`);
   }
 
   $$("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
@@ -82,18 +115,13 @@ function route() {
   const step = Number(section.dataset.step || 0);
 
   $("#masthead").hidden = view === "cover";
-  $("#steps").innerHTML = STEP_NAMES.map((name, i) => {
+  $("#steps").innerHTML = STEPS.map((s, i) => {
     const n = i + 1;
     const current = n === step ? ' aria-current="step"' : "";
-    const reachable = n <= 3 || state.chart;
-    const inner = `<span class="num">STEP ${n}</span><span class="name">${name}</span>`;
-    return `<li>${reachable ? `<a href="${STEP_LINKS[i]}"${current}>${inner}</a>` : `<span class="step"${current}>${inner}</span>`}</li>`;
+    const reachable = n < 3 || state.chart;
+    const inner = `<span class="num">STEP ${n}</span><span class="name">${s.name}</span>`;
+    return `<li>${reachable ? `<a href="${s.href}"${current}>${inner}</a>` : `<span class="step"${current}>${inner}</span>`}</li>`;
   }).join("");
-  $("#subnav").hidden = step !== 4;
-  $$("#subnav a").forEach((a) => {
-    if (a.getAttribute("href") === `#${view}`) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
 
   $("#pageNo").textContent = `p. ${section.dataset.page}`;
   $("#footNote").textContent = view === "luck"
@@ -102,13 +130,63 @@ function route() {
       ? "本解讀由 Gemini 依命盤與命理知識庫生成，僅供娛樂參考"
       : "解讀內容由 AI 生成，僅供娛樂參考";
 
+  if (view === "step1") renderTodo1();
+  if (view === "step2") renderStep2();
   if (view === "chart") renderChart();
   if (view === "reading") renderReading();
   if (view === "luck") renderLuck();
+  if (RESULT_VIEWS.includes(view)) renderTop(view);
   window.scrollTo(0, 0);
 }
 
-// ---------- 第 3 步：上傳 ----------
+// ---------- 第 1 步：排盤 ----------
+
+function renderTodo1() {
+  $("#todo1").innerHTML = state.opened
+    ? todo({
+        now: "排好了嗎？",
+        what: "看到結果頁後，回到這裡按下一步",
+        sub: `${isPhone() ? "從瀏覽器的分頁切回這個頁面。" : ""}結果頁上會有「基本信息」「八字四柱」「大運 · 流年」幾個紅色標題。`,
+        acts: `<a class="btn-dark" href="#step2">我排好了，下一步 <span aria-hidden="true">→</span></a>
+               <a class="link" href="${SITE}" target="_blank" rel="noopener">再開一次算命網</a>`,
+      })
+    : todo({
+        what: "打開算命網，照下面的編號填好生日，按「開始算命」",
+        sub: "算命網會開在新分頁，這個分頁不要關。",
+        acts: `<a class="btn-dark" href="${SITE}" target="_blank" rel="noopener" data-open>打開算命網 <span aria-hidden="true">↗</span></a>
+               <a class="link" href="#step2">我已經排好了</a>`,
+      });
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-open]")) {
+    state.opened = true;
+    setTimeout(renderTodo1, 300);
+  }
+});
+
+// ---------- 第 2 步：截圖並上傳 ----------
+
+const HOW = {
+  iphone: "同時按 <kbd>側邊按鈕</kbd>＋<kbd>音量上</kbd>，截圖會存在「照片」。截完從瀏覽器切回這個分頁，點發亮的格子選圖。",
+  android: "同時按 <kbd>電源鍵</kbd>＋<kbd>音量下</kbd>（各品牌略有不同），截圖會存在相簿。截完切回這個分頁，點發亮的格子選圖。",
+  windows: "按 <kbd>Win</kbd>＋<kbd>Shift</kbd>＋<kbd>S</kbd>，拖曳框出要截的範圍。截完回到這頁按 <kbd>Ctrl</kbd>＋<kbd>V</kbd>，圖就會貼進發亮的格子。",
+  mac: "按 <kbd>⌘</kbd>＋<kbd>Shift</kbd>＋<kbd>Control</kbd>＋<kbd>4</kbd>，拖曳框出要截的範圍。截完回到這頁按 <kbd>⌘</kbd>＋<kbd>V</kbd>，圖就會貼進發亮的格子。",
+};
+
+const TASKS = [
+  { letter: "A", title: "基本信息", rule: () => "從紅色標題「基本信息」，截到黃色的「起運時間」那一列。", img: "img/basic.jpg" },
+  { letter: "B", title: "八字四柱", rule: () => "從紅色標題「八字四柱」，截到表格最下面。", img: "img/pillars.jpg" },
+  {
+    letter: "C", title: "大運 · 流年", multi: true,
+    rule: () => isPhone()
+      ? "手機畫面放不下整張表：先截一張，把表格往左滑，再截下一張，直到看到最右邊（通常 2 到 3 張）。只要截到「起止」那一列，下面的流年不用。上傳時把這幾張一起選起來。"
+      : "只要截上半部：從紅色標題截到「起止」那一列，下面的流年不用截。",
+    img: "img/dayun.jpg",
+  },
+];
+
+const activeIndex = () => state.files.findIndex((f) => !f.length);
 
 function showNotice(html, kind = "info") {
   const box = $("#uploadNotice");
@@ -117,58 +195,155 @@ function showNotice(html, kind = "info") {
   box.innerHTML = html;
 }
 
-function updateSlots() {
-  const count = state.files.filter(Boolean).length;
-  $("#count").textContent = count;
-  $("#countBar").style.width = `${(count / 3) * 100}%`;
-  const btn = $("#startBtn");
-  btn.disabled = count !== 3;
-  btn.innerHTML = count === 3 ? "開始解讀 <span aria-hidden=\"true\">→</span>" : "附上三張後即可查看";
+function exampleHtml(t, i) {
+  if (i === 2 && isPhone()) {
+    const names = [["dy_left", "第 1 張"], ["dy_mid", "往左滑，第 2 張"], ["dy_right", "滑到最右，第 3 張"]];
+    return `<div class="pieces">${names.map(([f, cap]) => `<figure><img src="img/${f}.jpg" alt="手機上大運表的${cap}截圖" loading="lazy"><figcaption>${cap}</figcaption></figure>`).join("")}</div>`;
+  }
+  return `<figure class="figure"><img src="${t.img}" alt="${t.title}區塊的範例截圖，金色框是要截的範圍" loading="lazy"><figcaption>範例：金色框起來的範圍就是要截的</figcaption></figure>`;
 }
 
-$$(".slot").forEach((slot) => {
-  const i = Number(slot.dataset.slot);
-  const input = $("input", slot);
-  const idle = $(".status", slot).textContent;
-  input.addEventListener("change", () => {
-    const picked = [...input.files];
-    let text = idle;
-    if (i === 2) {
-      // 大運流年：可一次選多張分段截圖
-      const pieces = picked.slice(0, MAX_PIECES);
-      state.files[i] = pieces.length ? pieces : null;
-      if (pieces.length === 1) text = `✓ ${pieces[0].name}・已附上`;
-      if (pieces.length > 1) text = `✓ 已附上 ${pieces.length} 段截圖，會自動拼成一張`;
-      if (picked.length > MAX_PIECES) text += `（最多 ${MAX_PIECES} 張，已取前 ${MAX_PIECES} 張）`;
-    } else {
-      state.files[i] = picked[0] || null;
-      if (picked[0]) text = `✓ ${picked[0].name}・已附上`;
-    }
-    slot.classList.toggle("on", Boolean(state.files[i]));
-    $(".status", slot).textContent = text;
-    updateSlots();
-  });
+function dropHtml(t, i) {
+  const files = state.files[i];
+  const input = `<input type="file" accept="image/png,image/jpeg,image/webp" ${t.multi ? "multiple" : ""} data-slot="${i}" aria-label="上傳${t.title}截圖${t.multi ? `，可選 1 到 ${MAX_PIECES} 張` : ""}">`;
+  if (files.length) {
+    return `<label class="drop">${input}
+      <div class="thumbs">${files.map((f) => `<img src="${f.url}" alt="">`).join("")}</div>
+      <span class="big">✓ 已附上${files.length > 1 ? ` ${files.length} 張，會自動拼成一張` : ""}</span>
+      <span class="redo">選錯了？點這裡重新選</span></label>`;
+  }
+  const hint = isPhone() ? "從相簿選擇" : "點這裡選檔案，或把圖拖進來、按 Ctrl＋V 貼上";
+  return `<label class="drop">${input}
+    <span class="big">${t.multi && isPhone() ? "選擇截圖（可多選）" : "選擇截圖"}</span>
+    <span class="small">${hint}</span></label>`;
+}
+
+function renderStep2() {
+  const active = activeIndex();
+  const done = state.files.filter((f) => f.length).length;
+
+  $$("#deviceSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dev === state.device)));
+  $("#deviceHow").innerHTML = HOW[state.device];
+
+  $("#tasks").innerHTML = TASKS.map((t, i) => {
+    const cls = state.files[i].length ? "done" : i === active ? "active" : "waiting";
+    const label = cls === "done" ? "✓ 完成" : cls === "active" ? "現在截這張" : "等一下";
+    return `<article class="task ${cls}" id="task${i}">
+      <div class="head"><span class="letter">${t.letter}.</span><h3>${t.title}</h3><span class="state">${label}</span></div>
+      <p class="rule-text">${t.rule()}</p>
+      ${exampleHtml(t, i)}
+      ${dropHtml(t, i)}
+    </article>`;
+  }).join("");
+
+  $("#doneCount").textContent = done;
+  const btn = $("#startBtn");
+  btn.disabled = done < 3 || state.extracting;
+  btn.innerHTML = state.extracting ? "讀取中…" : done === 3 ? '開始解讀 <span aria-hidden="true">→</span>' : "三張都附上後即可解讀";
+
+  const t = TASKS[active];
+  $("#todo2").innerHTML = state.extracting
+    ? todo({ now: "請稍候", what: "AI 正在讀你的截圖…", sub: "大約 10 秒，讀完會直接帶你到結果。" })
+    : active === -1 && state.extractFailed
+      ? todo({
+          now: "需要你處理",
+          what: "換掉有問題的截圖，再按一次「開始解讀」",
+          sub: "原因寫在下面。點已附上的格子就能重新選圖。",
+          acts: `<button class="btn-dark" type="button" data-go>再試一次 <span aria-hidden="true">→</span></button>`,
+        })
+    : active === -1
+      ? todo({ what: "三張都好了，開始解讀", acts: `<button class="btn-dark" type="button" data-go>開始解讀 <span aria-hidden="true">→</span></button>` })
+      : todo({
+          now: `現在請你・第 ${active + 1} 張，共 3 張`,
+          what: `回到算命網截「${t.title}」，再傳到下面發亮的格子`,
+          sub: active === 2 && isPhone() ? "這張表手機截不完，可以分 2 到 3 張截，看下面的範例。" : "下面有範例，金色框起來的範圍就是要截的。",
+          acts: `<button class="btn-line" type="button" data-jump="${active}">看範例並上傳 <span aria-hidden="true">↓</span></button>`,
+        });
+}
+
+function addFiles(i, list) {
+  const imgs = [...list].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+  if (!imgs.length) {
+    showNotice("<b>這個檔案不能用</b><span>請選 PNG、JPG 或 WebP 格式的截圖。</span>", "error");
+    return;
+  }
+  $("#uploadNotice").hidden = true;
+  state.extractFailed = false;
+  state.files[i].forEach((f) => URL.revokeObjectURL(f.url));
+  const take = TASKS[i].multi ? imgs.slice(0, MAX_PIECES) : imgs.slice(0, 1);
+  state.files[i] = take.map((f) => ({ file: f, url: URL.createObjectURL(f) }));
+  renderStep2();
+  const next = activeIndex();
+  if (next !== -1) $(`#task${next}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  else $(".dock").scrollIntoView({ behavior: "smooth", block: "end" });
+}
+
+document.addEventListener("change", (e) => {
+  const input = e.target.closest("input[data-slot]");
+  if (input) addFiles(Number(input.dataset.slot), input.files);
+});
+document.addEventListener("dragover", (e) => {
+  const d = e.target.closest(".drop");
+  if (!d) return;
+  e.preventDefault();
+  d.classList.add("over");
+});
+document.addEventListener("dragleave", (e) => e.target.closest(".drop")?.classList.remove("over"));
+document.addEventListener("drop", (e) => {
+  const input = e.target.closest(".drop")?.querySelector("input[data-slot]");
+  if (!input) return;
+  e.preventDefault();
+  addFiles(Number(input.dataset.slot), e.dataTransfer.files);
+});
+// 電腦截圖後直接貼上：放進目前發亮的格子；大運表連續貼上會累加
+document.addEventListener("paste", (e) => {
+  if (currentView() !== "step2" || state.extracting) return;
+  const files = [...(e.clipboardData?.files || [])];
+  const i = activeIndex();
+  if (!files.length) return;
+  if (i === -1) {
+    // 三格都滿了：繼續貼的圖當作大運表的下一段
+    if (state.files[2].length < MAX_PIECES) addFiles(2, [...state.files[2].map((f) => f.file), ...files]);
+    return;
+  }
+  addFiles(i, TASKS[i].multi ? [...state.files[i].map((f) => f.file), ...files] : files);
 });
 
-$("#startBtn").addEventListener("click", async () => {
-  const btn = $("#startBtn");
-  btn.disabled = true;
-  btn.textContent = "讀取中…";
-  showNotice('<span><span class="loading-dot"></span>讀取中…</span>');
+document.addEventListener("click", (e) => {
+  const dev = e.target.closest("[data-dev]");
+  if (dev) {
+    state.device = dev.dataset.dev;
+    renderStep2();
+  }
+  const jump = e.target.closest("[data-jump]");
+  if (jump) $(`#task${jump.dataset.jump}`).scrollIntoView({ behavior: "smooth", block: "start" });
+  if (e.target.closest("[data-go]") || e.target.closest("#startBtn")) startExtract();
+});
+
+async function startExtract() {
+  if (state.extracting || activeIndex() !== -1) return;
+  state.extracting = true;
+  state.extractFailed = false;
+  $("#uploadNotice").hidden = true;
+  renderStep2();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 
   try {
-    const images = await prepareImages(state.files);
+    const slots = [state.files[0][0].file, state.files[1][0].file, state.files[2].map((f) => f.file)];
+    const images = await prepareImages(slots);
     const [{ ok, data }] = await Promise.all([post("/extract", { images }), kbReady]);
 
     if (!ok) {
+      state.extractFailed = true;
       showNotice(`<b>讀取失敗</b><span>${esc(data.error || "請稍後再試")}</span>`, "error");
       return;
     }
     const problems = validateChart(state.kb, data);
     if (problems.length) {
+      state.extractFailed = true;
       showNotice(
         `<b>有幾個地方 AI 可能讀錯了</b>
-         <span>請確認截圖都放在對應的格子、而且畫面完整清楚，再重新上傳。</span>
+         <span>請對照下面的範例，確認每張截圖放在對應的格子、範圍完整清楚，換掉有問題的那張，再按一次「開始解讀」。</span>
          <ul>${problems.slice(0, 6).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`,
         "error"
       );
@@ -183,19 +358,23 @@ $("#startBtn").addEventListener("click", async () => {
     state.dayunStatus = "idle";
     state.term = "日主";
     state.dayunIndex = null;
+    state.coachSeen = false;
+    state.seen = { reading: false, luck: false };
+    state.toasted = { reading: false, luck: false };
     save();
-    $("#uploadNotice").hidden = true;
     startInterpret();
     startDayun();
     location.hash = "#chart";
   } catch (err) {
+    state.extractFailed = true;
     showNotice(`<b>連線失敗</b><span>${esc(err.message)}，請確認網路後再試一次。</span>`, "error");
   } finally {
-    updateSlots();
+    state.extracting = false;
+    renderStep2();
   }
-});
+}
 
-// ---------- 背景解讀 ----------
+// ---------- 背景解讀與進度 ----------
 
 // 解讀進度：AI 不會回報真正的進度，依經過時間估算，最多到 95%，完成時才跳到 100%
 // 一般約 10 到 30 秒：10 秒約 60%、20 秒約 82%、30 秒約 90%
@@ -210,6 +389,19 @@ function progressValue(key) {
   return Math.min(95, Math.round(95 * (1 - Math.exp(-t / 10))));
 }
 
+// 結果頁分頁標籤的狀態：reading＝三大主題（/interpret），luck＝大運流年（/interpret＋/dayun）
+function tabState(key) {
+  const pctOf = (status, k) => (status === "done" ? 100 : progressValue(k));
+  if (key === "reading") {
+    if (state.readingStatus === "error") return { kind: "error" };
+    if (state.readingStatus === "done") return { kind: "done" };
+    return { kind: "loading", pct: pctOf(state.readingStatus, "interpret") };
+  }
+  if (state.readingStatus === "error" || state.dayunStatus === "error") return { kind: "error" };
+  if (state.readingStatus === "done" && state.dayunStatus === "done") return { kind: "done" };
+  return { kind: "loading", pct: Math.min(pctOf(state.readingStatus, "interpret"), pctOf(state.dayunStatus, "dayun")) };
+}
+
 function paintProgress() {
   $$("[data-progress]").forEach((el) => {
     const v = progressValue(el.dataset.progress);
@@ -217,6 +409,7 @@ function paintProgress() {
     $(".fill", el).style.width = `${v}%`;
     el.setAttribute("aria-valuenow", v);
   });
+  $$("[data-tabpct]").forEach((el) => (el.textContent = tabState(el.dataset.tabpct).pct ?? 100));
 }
 
 function startProgress(key) {
@@ -255,6 +448,7 @@ async function startInterpret() {
     state.readingError = err.message;
   }
   rerenderResults();
+  notifyReady();
 }
 
 // 目前以外的大運，和主要解讀同時在背景產生
@@ -275,15 +469,34 @@ async function startDayun() {
     state.dayunStatus = "error";
   }
   rerenderResults();
+  notifyReady();
 }
 
 function rerenderResults() {
-  const view = (location.hash || "").slice(1);
+  const view = currentView();
   if (view === "reading") renderReading();
   if (view === "luck") renderLuck();
+  if (RESULT_VIEWS.includes(view)) renderTop(view);
 }
 
-// key：這塊內容由哪個請求產生（interpret 或 dayun），進度條各自計算
+// 解讀完成、但使用者不在那一頁時，跳出通知
+function notifyReady() {
+  const view = currentView();
+  if (!RESULT_VIEWS.includes(view)) return;
+  for (const key of ["reading", "luck"]) {
+    if (state.toasted[key] || tabState(key).kind !== "done") continue;
+    state.toasted[key] = true;
+    if (view === key) continue;
+    const name = key === "reading" ? "三大主題" : "大運流年";
+    const toast = $("#toast");
+    toast.innerHTML = `<span>${name}的解讀好了</span><a href="#${key}">去看看 →</a>`;
+    toast.hidden = false;
+    clearTimeout(notifyReady.timer);
+    notifyReady.timer = setTimeout(() => (toast.hidden = true), 6000);
+  }
+}
+$("#toast").addEventListener("click", () => ($("#toast").hidden = true));
+
 function readingPlaceholder(key = "interpret") {
   if (key === "interpret" && state.readingStatus === "error") {
     return `<div class="notice error"><b>解讀暫時失敗</b><span>${esc(state.readingError)}</span>
@@ -302,7 +515,60 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-retry-dayun]")) startDayun();
 });
 
-// ---------- 4.1 命盤 ----------
+// ---------- 結果頁上方：分頁標籤＋「現在請你」 ----------
+
+function tabsHtml(view) {
+  const status = (key) => {
+    if (!key) return `<span class="s ready">✓ 已完成</span>`;
+    const st = tabState(key);
+    if (st.kind === "error") return `<span class="s">暫時失敗，點進去重試</span>`;
+    if (st.kind === "loading") return `<span class="s"><span class="loading-dot" style="margin: 0"></span>解讀中 <span data-tabpct="${key}">${st.pct}</span>%</span>`;
+    const isNew = !state.seen[key] && view !== key;
+    return `<span class="s ready">${isNew ? '<span class="new"></span>' : ""}✓ 已完成${isNew ? "・還沒看" : ""}</span>`;
+  };
+  const tab = (v, name, key) => `<a href="#${v}"${v === view ? ' aria-current="page"' : ""}><span class="t">${name}</span>${status(key)}</a>`;
+  return `<nav class="rtabs" aria-label="結果頁面">${tab("chart", "命盤", null)}${tab("reading", "三大主題", "reading")}${tab("luck", "大運流年", "luck")}</nav>`;
+}
+
+function resultTodo(view) {
+  const rd = tabState("reading").kind;
+  if (view === "chart") {
+    return todo({
+      what: "點虛線的字，旁邊會出現白話解釋",
+      sub: rd === "done" ? "三大主題的解讀已經好了，看完命盤就去下一頁。" : rd === "error" ? "三大主題的解讀暫時失敗，可以到下一頁重試。" : "AI 同時在寫三大主題的解讀，好了會通知你。",
+      acts: `<a class="btn-dark" href="#reading">下一頁：三大主題 <span aria-hidden="true">→</span></a>`,
+    });
+  }
+  if (view === "reading") {
+    if (rd === "loading") {
+      return todo({
+        now: "請稍候",
+        what: `AI 正在寫你的解讀（<span data-tabpct="reading">${tabState("reading").pct}</span>%）`,
+        sub: "大約 10 到 30 秒，好了會自動出現。可以先回命盤頁點點看。",
+        acts: `<a class="btn-line" href="#chart">← 先看命盤</a>`,
+      });
+    }
+    if (rd === "error") return todo({ what: "解讀暫時失敗，按下面的「重新產生解讀」再試一次" });
+    return todo({
+      what: "讀讀看 AI 為你寫的三個面向",
+      sub: "最後一頁是每十年一步的大運。",
+      acts: `<a class="btn-dark" href="#luck">下一頁：大運流年 <span aria-hidden="true">→</span></a>`,
+    });
+  }
+  return todo({
+    what: "點任一步大運，看那十年的說明",
+    sub: "金色標記是你現在所在的十年；下方是今年的流年。",
+    acts: `<a class="btn-line" href="#cover">看完了，回到封面</a>`,
+  });
+}
+
+function renderTop(view) {
+  // 解讀完成後真的看過，才拿掉分頁上的「還沒看」
+  if (view !== "chart" && tabState(view).kind === "done") state.seen[view] = true;
+  $(`[data-rtop="${view}"]`).innerHTML = `${tabsHtml(view)}<div class="todo">${resultTodo(view)}</div>`;
+}
+
+// ---------- 結果：命盤 ----------
 
 const WX_ROLE = { 生我: "印星", 同我: "比劫", 我生: "食傷", 我剋: "財星", 剋我: "官殺" };
 
@@ -336,7 +602,9 @@ function glossaryFor(term) {
 
 function termBtn(term, label, big = false) {
   const on = state.term === term;
-  return `<button type="button" class="term${big ? " big" : ""}" data-term="${esc(term)}" aria-pressed="${on}">${esc(label)}</button>`;
+  // 第一次進命盤頁：「日主」閃爍並提示虛線字可以點
+  const coach = big && term === "日主" && !state.coachSeen;
+  return `<button type="button" class="term${big ? " big" : ""}${coach ? " coach" : ""}" data-term="${esc(term)}" aria-pressed="${on}">${esc(label)}${coach ? '<span class="bubble">點點看！虛線的字都能點，解釋會出現在旁邊。</span>' : ""}</button>`;
 }
 
 function renderChart() {
@@ -352,9 +620,8 @@ function renderChart() {
   $("#chartView").innerHTML = `
     <div class="head-row">
       <div>
-        <span class="kicker">Step four — Your chart</span>
+        <span class="kicker">Step three — Your chart</span>
         <h1 class="h1">你的命盤<span class="dot">。</span></h1>
-        <p class="lede">這是 AI 從截圖讀出的四柱。帶虛線的字都能點，旁邊會換成該術語的白話說明。</p>
       </div>
       <span class="chip">✓ 干支與十神檢查通過</span>
     </div>
@@ -403,12 +670,13 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-term]");
   if (!btn) return;
   state.term = btn.dataset.term;
+  state.coachSeen = true;
   renderChart();
   const aside = $(".glossary");
   if (aside && window.innerWidth < 900) aside.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-// ---------- 4.2 三大主題 ----------
+// ---------- 結果：三大主題 ----------
 
 function renderReading() {
   const { chart, analysis: a } = state;
@@ -431,7 +699,7 @@ function renderReading() {
   const kw = (t) => esc(cardFor(t)?.keyword || "…");
   $("#readingView").innerHTML = `
     <div class="hero tight">
-      <span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px"><span class="kicker">Step four — The reading</span><span class="label gold" style="letter-spacing: .2em">${esc(chart.basic.day_master)}日主・${esc(chart.basic.ming_ge)}・${esc(a.strength)}</span></span>
+      <span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px"><span class="kicker">Step three — The reading</span><span class="label gold" style="letter-spacing: .2em">${esc(chart.basic.day_master)}日主・${esc(chart.basic.ming_ge)}・${esc(a.strength)}</span></span>
       <h1 class="h1">AI 為你讀出的三個面向<span class="dot">。</span></h1>
     </div>
     <div class="cards">${cards}</div>
@@ -462,7 +730,7 @@ function renderReading() {
     </div>`;
 }
 
-// ---------- 4.3 大運流年 ----------
+// ---------- 結果：大運流年 ----------
 
 function wuxingText(list) {
   const strength = state.analysis.strength;
@@ -517,9 +785,9 @@ function renderLuck() {
 
   $("#luckView").innerHTML = `
     <div class="hero tight">
-      <span class="kicker">Step four — Decades &amp; years</span>
+      <span class="kicker">Step three — Decades &amp; years</span>
       <h1 class="h1">人生的十年一步<span class="dot">。</span></h1>
-      <p class="lede">大運每十年換一步，流年則是每一年的變化。點任一步大運看說明，金色標記是你目前所在的位置。</p>
+      <p class="lede">大運每十年換一步，流年則是每一年的變化。</p>
     </div>
 
     <div class="dayun-scroll"><div class="dayun-row">${row}</div></div>
@@ -556,7 +824,6 @@ document.addEventListener("click", (e) => {
 // ---------- 啟動 ----------
 
 restore();
-updateSlots();
 window.addEventListener("hashchange", route);
 route();
 kbReady.then(() => {
