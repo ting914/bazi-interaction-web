@@ -71,7 +71,16 @@ export function validateChart(kb, chart) {
     }
   }
 
-  (chart.dayun || []).forEach((d, i) => {
+  // 手機分段截圖時，相鄰兩段可能重疊而讀到同一步大運：依起始年份去重並排序
+  const seen = new Set();
+  chart.dayun = (chart.dayun || [])
+    .filter((d) => !seen.has(d.start_year) && seen.add(d.start_year))
+    .sort((x, y) => x.start_year - y.start_year);
+  if (chart.dayun.length < 9) {
+    problems.push(`大運只讀到 ${chart.dayun.length} 步，應有 9 步；請確認大運表從左到右都有截到`);
+  }
+
+  chart.dayun.forEach((d, i) => {
     const label = `第 ${i + 1} 步大運「${d.stem}${d.branch}」`;
     if (!isValidPair(kb, d.stem, d.branch)) {
       problems.push(`${label}不是合法干支`);

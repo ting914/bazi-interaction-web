@@ -51,7 +51,7 @@
     },
     "dayun": {
       "type": "ARRAY",
-      "description": "大運由左到右依序列出，通常 9 筆；不用讀下方的流年",
+      "description": "大運依起始年份由小到大列出，通常 9 筆；分段截圖時合併各段、同一步只列一次；不用讀下方的流年",
       "items": {
         "type": "OBJECT",
         "properties": {

@@ -37,7 +37,7 @@
   <div class="slots">
     <label>基本信息<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="0"><span>尚未選擇</span></label>
     <label>八字四柱<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="1"><span>尚未選擇</span></label>
-    <label>大運流年<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="2"><span>尚未選擇</span></label>
+    <label>大運流年（可選 1 到 4 張分段截圖）<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-slot="2"><span>尚未選擇</span></label>
   </div>
   <button id="run" disabled>開始擷取</button>
   <section class="box" id="status" hidden></section>
@@ -57,6 +57,7 @@
 <script type="module">
 import { WORKER_URL, KNOWLEDGE_URL } from "../js/config.js";
 import { validateChart, analyzeChart } from "../js/chart.js";
+import { prepareImages, MAX_PIECES } from "../js/upload.js";
 
 const files = [null, null, null];
 const $ = (id) => document.getElementById(id);
@@ -69,21 +70,15 @@ function show(el, html) { el.hidden = false; el.innerHTML = html; }
 
 document.querySelectorAll("input[type=file]").forEach((input) => {
   input.addEventListener("change", () => {
-    const f = input.files[0] || null;
-    files[Number(input.dataset.slot)] = f;
-    input.nextElementSibling.textContent = f ? `${f.name}（${Math.round(f.size / 1024)} KB）` : "尚未選擇";
+    const slot = Number(input.dataset.slot);
+    const picked = [...input.files].slice(0, slot === 2 ? MAX_PIECES : 1);
+    files[slot] = picked.length ? (slot === 2 ? picked : picked[0]) : null;
+    input.nextElementSibling.textContent = picked.length
+      ? picked.map((f) => `${f.name}（${Math.round(f.size / 1024)} KB）`).join("、")
+      : "尚未選擇";
     runBtn.disabled = files.some((x) => !x);
   });
 });
-
-function toBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 async function post(path, payload) {
   const started = performance.now();
@@ -143,7 +138,7 @@ runBtn.addEventListener("click", async () => {
   show($("status"), "Gemini 讀取中，約需 10 到 30 秒…");
 
   try {
-    const images = await Promise.all(files.map(async (f) => ({ mimeType: f.type, data: await toBase64(f) })));
+    const images = await prepareImages(files);
     const [{ res, data, seconds, model }, kb] = await Promise.all([post("/extract", { images }), kbPromise]);
 
     $("result").hidden = false;

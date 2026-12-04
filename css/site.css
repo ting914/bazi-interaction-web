@@ -185,8 +185,13 @@ button { font: inherit; color: inherit; }
 .card .advice { padding-left: 16px; border-left: 2px solid var(--accent); font-size: 15px; line-height: 1.9; color: var(--ink); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags .term { min-height: 32px; font-size: 13px; padding: 0 6px; }
-.skeleton { display: flex; flex-direction: column; gap: 12px; }
-.skeleton span { height: 14px; background: var(--paper-dark); animation: mz-pulse 1.6s ease-in-out infinite; }
+/* 解讀中的進度：百分比依經過時間估算，見 app.js 的 progressValue */
+.progress { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.progress .pct { font-family: var(--display); font-weight: 700; font-size: 44px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.progress .pct small { font-size: 20px; margin-left: 2px; }
+.progress .track { height: 2px; background: var(--rule); }
+.progress .fill { height: 100%; background: var(--accent); transition: width .25s linear; }
+.progress .msg { font-size: 14px; letter-spacing: .12em; color: var(--muted); }
 .share { display: flex; flex-wrap: wrap; gap: clamp(32px, 5vw, 72px); align-items: center; padding: clamp(48px, 6vw, 80px) 0; border-bottom: 1px solid var(--rule); }
 .share-card { width: 260px; height: 420px; flex-shrink: 0; background: var(--paper-light); border: 1px solid var(--ink); box-shadow: 10px 10px 0 var(--ink); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .share-card .small { font-size: 10px; letter-spacing: .16em; color: var(--muted); }

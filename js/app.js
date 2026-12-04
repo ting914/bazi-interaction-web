@@ -1,14 +1,16 @@
 // 命盤解讀站：單頁式網站主程式
 // 流程：上傳三張截圖 → /extract 擷取 → 知識庫檢查 → 程式計算 → 背景呼叫 /interpret 解讀
+// 大運流年可以分 1 到 4 張截，上傳前會在瀏覽器拼成一張（見 upload.js）
 import { WORKER_URL, KNOWLEDGE_URL } from "./config.js";
 import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js";
+import { prepareImages, MAX_PIECES } from "./upload.js";
 
 // ---------- 狀態 ----------
 
 const STORE_KEY = "bazi-session-v1";
 const state = {
   kb: null,
-  files: [null, null, null],
+  files: [null, null, null], // 第三格是 File 陣列（大運流年的分段截圖）
   chart: null,
   analysis: null,
   reading: null,
@@ -58,14 +60,7 @@ async function post(path, payload) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function toBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- 路由 ----------
 
@@ -134,11 +129,23 @@ function updateSlots() {
 $$(".slot").forEach((slot) => {
   const i = Number(slot.dataset.slot);
   const input = $("input", slot);
+  const idle = $(".status", slot).textContent;
   input.addEventListener("change", () => {
-    const f = input.files[0] || null;
-    state.files[i] = f;
-    slot.classList.toggle("on", Boolean(f));
-    $(".status", slot).textContent = f ? `✓ ${f.name}・已附上` : "點此從相簿或資料夾選擇";
+    const picked = [...input.files];
+    let text = idle;
+    if (i === 2) {
+      // 大運流年：可一次選多張分段截圖
+      const pieces = picked.slice(0, MAX_PIECES);
+      state.files[i] = pieces.length ? pieces : null;
+      if (pieces.length === 1) text = `✓ ${pieces[0].name}・已附上`;
+      if (pieces.length > 1) text = `✓ 已附上 ${pieces.length} 段截圖，會自動拼成一張`;
+      if (picked.length > MAX_PIECES) text += `（最多 ${MAX_PIECES} 張，已取前 ${MAX_PIECES} 張）`;
+    } else {
+      state.files[i] = picked[0] || null;
+      if (picked[0]) text = `✓ ${picked[0].name}・已附上`;
+    }
+    slot.classList.toggle("on", Boolean(state.files[i]));
+    $(".status", slot).textContent = text;
     updateSlots();
   });
 });
@@ -150,7 +157,7 @@ $("#startBtn").addEventListener("click", async () => {
   showNotice('<span><span class="loading-dot"></span>讀取中…</span>');
 
   try {
-    const images = await Promise.all(state.files.map(async (f) => ({ mimeType: f.type, data: await toBase64(f) })));
+    const images = await prepareImages(state.files);
     const [{ ok, data }] = await Promise.all([post("/extract", { images }), kbReady]);
 
     if (!ok) {
@@ -161,7 +168,7 @@ $("#startBtn").addEventListener("click", async () => {
     if (problems.length) {
       showNotice(
         `<b>有幾個地方 AI 可能讀錯了</b>
-         <span>請確認三張截圖都放在對應的格子、而且畫面完整清楚，再重新上傳。</span>
+         <span>請確認截圖都放在對應的格子、而且畫面完整清楚，再重新上傳。</span>
          <ul>${problems.slice(0, 6).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`,
         "error"
       );
@@ -190,17 +197,60 @@ $("#startBtn").addEventListener("click", async () => {
 
 // ---------- 背景解讀 ----------
 
+// 解讀進度：AI 不會回報真正的進度，依經過時間估算，最多到 95%，完成時才跳到 100%
+// 一般約 10 到 30 秒：10 秒約 60%、20 秒約 82%、30 秒約 90%
+const progress = { interpret: null, dayun: null }; // { start, done }
+let progressTimer = null;
+
+function progressValue(key) {
+  const p = progress[key];
+  if (!p) return 0;
+  if (p.done) return 100;
+  const t = (performance.now() - p.start) / 1000;
+  return Math.min(95, Math.round(95 * (1 - Math.exp(-t / 10))));
+}
+
+function paintProgress() {
+  $$("[data-progress]").forEach((el) => {
+    const v = progressValue(el.dataset.progress);
+    $(".n", el).textContent = v;
+    $(".fill", el).style.width = `${v}%`;
+    el.setAttribute("aria-valuenow", v);
+  });
+}
+
+function startProgress(key) {
+  progress[key] = { start: performance.now(), done: false };
+  if (!progressTimer) progressTimer = setInterval(paintProgress, 200);
+}
+
+async function finishProgress(key, ok) {
+  if (ok) {
+    progress[key].done = true;
+    paintProgress();
+    await sleep(400); // 讓使用者看到 100% 再換成解讀內容
+  }
+  progress[key] = null;
+  if (!progress.interpret && !progress.dayun) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+}
+
 async function startInterpret() {
   if (!state.chart || state.readingStatus === "loading") return;
   state.readingStatus = "loading";
+  startProgress("interpret");
   rerenderResults();
   try {
     const { ok, data } = await post("/interpret", { chart: state.chart, analysis: state.analysis });
     if (!ok || !Array.isArray(data.cards)) throw new Error(data.error || "解讀失敗");
+    await finishProgress("interpret", true);
     state.reading = data;
     state.readingStatus = "done";
     save();
   } catch (err) {
+    await finishProgress("interpret", false);
     state.readingStatus = "error";
     state.readingError = err.message;
   }
@@ -211,14 +261,17 @@ async function startInterpret() {
 async function startDayun() {
   if (!state.chart || state.dayunStatus === "loading") return;
   state.dayunStatus = "loading";
+  startProgress("dayun");
   rerenderResults();
   try {
     const { ok, data } = await post("/dayun", { chart: state.chart, analysis: state.analysis });
     if (!ok || !Array.isArray(data.steps)) throw new Error(data.error || "大運解讀失敗");
+    await finishProgress("dayun", true);
     state.dayunTexts = Object.fromEntries(data.steps.map((x) => [x.start_year, x]));
     state.dayunStatus = "done";
     save();
   } catch {
+    await finishProgress("dayun", false);
     state.dayunStatus = "error";
   }
   rerenderResults();
@@ -230,14 +283,17 @@ function rerenderResults() {
   if (view === "luck") renderLuck();
 }
 
-function readingPlaceholder(lines = 4) {
-  if (state.readingStatus === "error") {
+// key：這塊內容由哪個請求產生（interpret 或 dayun），進度條各自計算
+function readingPlaceholder(key = "interpret") {
+  if (key === "interpret" && state.readingStatus === "error") {
     return `<div class="notice error"><b>解讀暫時失敗</b><span>${esc(state.readingError)}</span>
       <div><button class="btn-line" type="button" data-retry>重新產生解讀</button></div></div>`;
   }
-  return `<div class="skeleton" aria-label="AI 解讀產生中">
-    <span style="width: 40%"></span>${"<span></span>".repeat(lines - 1)}
-    <span style="width: 60%; background: none; animation: none; height: auto; font-size: 14px; color: var(--muted)"><span class="loading-dot"></span>AI 正在寫你的解讀，約需 10 到 30 秒</span>
+  const v = progressValue(key);
+  return `<div class="progress" data-progress="${key}" role="progressbar" aria-label="解讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}">
+    <span class="pct"><span class="n">${v}</span><small>%</small></span>
+    <div class="track"><div class="fill" style="width: ${v}%"></div></div>
+    <span class="msg"><span class="loading-dot"></span>解讀中…</span>
   </div>`;
 }
 
@@ -363,7 +419,7 @@ function renderReading() {
   const cards = topics.map((t, i) => {
     const c = cardFor(t);
     const head = `<span class="top"><span class="label">${t}</span></span>`;
-    if (!c) return `<article class="card">${head}${readingPlaceholder(5)}</article>`;
+    if (!c) return `<article class="card">${head}${readingPlaceholder("interpret")}</article>`;
     return `<article class="card">${head}
       <h2>${esc(c.headline)}</h2>
       <p>${esc(c.detail)}</p>
@@ -436,7 +492,7 @@ function renderLuck() {
   if (sel?.is_current) {
     body = r?.dayun
       ? `<h3>${esc(r.dayun.headline)}</h3><p>${esc(r.dayun.detail)}</p><p class="advice"><b>建議</b>　${esc(r.dayun.advice || "")}</p><span class="src">由 Gemini 依命盤與知識庫生成</span>`
-      : readingPlaceholder(4);
+      : readingPlaceholder("interpret");
   } else if (sel) {
     const t = state.dayunTexts?.[sel.start_year];
     if (t) {
@@ -447,7 +503,7 @@ function renderLuck() {
         <div class="notice error"><span>這一步的 AI 解讀暫時無法產生，上面是依知識庫整理的簡要說明。</span>
         <div><button class="btn-line" type="button" data-retry-dayun>重新產生大運解讀</button></div></div>`;
     } else {
-      body = readingPlaceholder(3);
+      body = readingPlaceholder("dayun");
     }
   }
 
@@ -485,7 +541,7 @@ function renderLuck() {
         <span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px"><span class="label gold">${ln.year} 流年</span><span class="label">${esc(ln.stem + ln.branch)}・${esc(ln.shishen)}</span></span>
         ${r?.liunian ? `<h2>${esc(r.liunian.headline)}</h2>` : ""}
         <div class="relations"><span class="label">程式偵測到的命盤關係</span><ul>${lnRelations.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
-        ${r?.liunian ? `<p>${esc(r.liunian.detail)}</p><p class="advice"><b>建議</b>　${esc(r.liunian.advice || "")}</p>` : readingPlaceholder(4)}
+        ${r?.liunian ? `<p>${esc(r.liunian.detail)}</p><p class="advice"><b>建議</b>　${esc(r.liunian.advice || "")}</p>` : readingPlaceholder("interpret")}
       </div>
     </div>`;
 }
