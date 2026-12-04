@@ -74,6 +74,36 @@ async function post(path, payload) {
   return { ok: res.ok, status: res.status, data };
 }
 
+// Gemini 忙線（各模型都回 429／503 或逾時）時，等一下自動重試，不用使用者自己按
+const RETRY_STATUS = [429, 500, 502, 503, 504, 524, "timeout", "network"];
+const retryNote = { extract: "", interpret: "", dayun: "" }; // 顯示在進度上的重試訊息
+
+function isBusy({ ok, status, data }) {
+  if (ok) return false;
+  if (status === 0) return true; // 連線失敗
+  return Array.isArray(data?.detail) && data.detail.length > 0 && data.detail.every((d) => RETRY_STATUS.includes(d.gemini_status));
+}
+
+async function postWithRetry(path, payload, key, delays, onRetry) {
+  for (let attempt = 0; ; attempt++) {
+    let result;
+    try {
+      result = await post(path, payload);
+    } catch (err) {
+      result = { ok: false, status: 0, data: { error: `連線失敗：${err.message}` } };
+    }
+    if (!isBusy(result) || attempt >= delays.length) {
+      retryNote[key] = "";
+      onRetry?.();
+      return result;
+    }
+    console.warn(`${path} 忙線，${delays[attempt] / 1000} 秒後重試`, result.data?.detail);
+    retryNote[key] = `AI 目前人多，自動重試中（第 ${attempt + 1} 次，共 ${delays.length} 次）…`;
+    onRetry?.();
+    await sleep(delays[attempt]);
+  }
+}
+
 function detectDevice() {
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/.test(ua)) return "iphone";
@@ -243,7 +273,7 @@ function renderStep2() {
 
   const t = TASKS[active];
   $("#todo2").innerHTML = state.extracting
-    ? todo({ now: "請稍候", what: "AI 正在讀你的截圖…", sub: "大約 10 秒，讀完會直接帶你到結果。" })
+    ? todo({ now: "請稍候", what: "AI 正在讀你的截圖…", sub: retryNote.extract || "大約 10 秒，讀完會直接帶你到結果。" })
     : active === -1 && state.extractFailed
       ? todo({
           now: "需要你處理",
@@ -331,7 +361,7 @@ async function startExtract() {
   try {
     const slots = [state.files[0][0].file, state.files[1][0].file, state.files[2].map((f) => f.file)];
     const images = await prepareImages(slots);
-    const [{ ok, data }] = await Promise.all([post("/extract", { images }), kbReady]);
+    const [{ ok, data }] = await Promise.all([postWithRetry("/extract", { images }, "extract", [5000, 10000], renderStep2), kbReady]);
 
     if (!ok) {
       state.extractFailed = true;
@@ -408,6 +438,8 @@ function paintProgress() {
     $(".n", el).textContent = v;
     $(".fill", el).style.width = `${v}%`;
     el.setAttribute("aria-valuenow", v);
+    const msg = $(".msg-text", el);
+    if (msg) msg.textContent = retryNote[el.dataset.progress] || "解讀中…";
   });
   $$("[data-tabpct]").forEach((el) => (el.textContent = tabState(el.dataset.tabpct).pct ?? 100));
 }
@@ -436,7 +468,9 @@ async function startInterpret() {
   startProgress("interpret");
   rerenderResults();
   try {
-    const { ok, data } = await post("/interpret", { chart: state.chart, analysis: state.analysis });
+    const res = await postWithRetry("/interpret", { chart: state.chart, analysis: state.analysis }, "interpret", [5000, 10000, 20000], paintProgress);
+    const { ok, data } = res;
+    state.readingBusy = isBusy(res);
     if (!ok || !Array.isArray(data.cards)) throw new Error(data.error || "解讀失敗");
     await finishProgress("interpret", true);
     state.reading = data;
@@ -458,7 +492,7 @@ async function startDayun() {
   startProgress("dayun");
   rerenderResults();
   try {
-    const { ok, data } = await post("/dayun", { chart: state.chart, analysis: state.analysis });
+    const { ok, data } = await postWithRetry("/dayun", { chart: state.chart, analysis: state.analysis }, "dayun", [5000, 10000, 20000], paintProgress);
     if (!ok || !Array.isArray(data.steps)) throw new Error(data.error || "大運解讀失敗");
     await finishProgress("dayun", true);
     state.dayunTexts = Object.fromEntries(data.steps.map((x) => [x.start_year, x]));
@@ -499,14 +533,14 @@ $("#toast").addEventListener("click", () => ($("#toast").hidden = true));
 
 function readingPlaceholder(key = "interpret") {
   if (key === "interpret" && state.readingStatus === "error") {
-    return `<div class="notice error"><b>解讀暫時失敗</b><span>${esc(state.readingError)}</span>
+    return `<div class="notice error"><b>解讀暫時失敗</b><span>${esc(state.readingError)}${state.readingBusy ? "（已自動重試 3 次）。Google 的 AI 伺服器暫時忙線，過一兩分鐘再按下面的按鈕試試。" : ""}</span>
       <div><button class="btn-line" type="button" data-retry>重新產生解讀</button></div></div>`;
   }
   const v = progressValue(key);
   return `<div class="progress" data-progress="${key}" role="progressbar" aria-label="解讀進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}">
     <span class="pct"><span class="n">${v}</span><small>%</small></span>
     <div class="track"><div class="fill" style="width: ${v}%"></div></div>
-    <span class="msg"><span class="loading-dot"></span>解讀中…</span>
+    <span class="msg"><span class="loading-dot"></span><span class="msg-text">${retryNote[key] || "解讀中…"}</span></span>
   </div>`;
 }
 
@@ -544,7 +578,7 @@ function resultTodo(view) {
       return todo({
         now: "請稍候",
         what: `AI 正在寫你的解讀（<span data-tabpct="reading">${tabState("reading").pct}</span>%）`,
-        sub: "大約 10 到 30 秒，好了會自動出現。可以先回命盤頁點點看。",
+        sub: retryNote.interpret ? "AI 目前人多，正在自動重試，請再等一下。可以先回命盤頁點點看。" : "大約 10 到 30 秒，好了會自動出現。可以先回命盤頁點點看。",
         acts: `<a class="btn-line" href="#chart">← 先看命盤</a>`,
       });
     }
