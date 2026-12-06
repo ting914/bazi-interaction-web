@@ -2,9 +2,9 @@
 // 座標以預覽卡片的 CSS 像素為單位（卡片 260 × 420），輸出時放大 SCALE 倍
 
 const SCALE = 4;
-const W = 300; // 卡片外留白＋右下陰影
-const H = 460;
-const CARD = { x: 15, y: 15, w: 260, h: 420, pad: 20 };
+const W = 260; // 只輸出卡片本身，不含外面的留白與陰影
+const H = 420;
+const CARD = { x: 0, y: 0, w: W, h: H, pad: 20 };
 
 const C = {
   paper: "#F3EEE4",
@@ -56,11 +56,7 @@ function draw(ctx, d) {
   const left = cx + pad;
   const inner = cw - pad * 2;
 
-  // 背景、陰影、卡片
-  ctx.fillStyle = C.paper;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = C.ink;
-  ctx.fillRect(cx + 10, cy + 10, cw, ch);
+  // 卡片底色與外框
   ctx.fillStyle = C.paperLight;
   ctx.fillRect(cx, cy, cw, ch);
   ctx.strokeStyle = C.ink;
