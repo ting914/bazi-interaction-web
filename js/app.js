@@ -4,6 +4,7 @@
 // 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
 import { WORKER_URL, KNOWLEDGE_URL } from "./config.js";
 import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js";
+import { makeShareImage, saveShareImage } from "./share.js";
 import { prepareImages, MAX_PIECES } from "./upload.js";
 
 // ---------- 狀態 ----------
@@ -762,7 +763,10 @@ function renderReading() {
         <span style="display: flex; align-items: baseline; gap: 10px"><span class="label gold">分享</span><span class="en">Share your issue</span></span>
         <h2>把你的這一期<br>傳給朋友<span class="dot">。</span></h2>
         <p class="lede" style="font-size: 16px; max-width: 460px">命盤重點、三大主題，以及「旺我」與「剋我」的五行屬性，整理成一張小封面。和朋友對照彼此的日主屬性，看看誰是你的貴人。</p>
-        <button class="btn-dark" type="button" disabled style="align-self: flex-start">下載分享圖（製作中）</button>
+        ${state.readingStatus === "done" && r?.cards
+          ? `<button class="btn-dark" type="button" data-share style="align-self: flex-start">${isPhone() ? "儲存分享圖" : "下載分享圖"}</button>`
+          : `<button class="btn-dark" type="button" disabled style="align-self: flex-start">解讀完成後即可下載</button>`}
+        <span class="share-msg" role="status" style="font-size: 13px; color: var(--muted)"></span>
       </div>
     </div>`;
 }
@@ -850,6 +854,34 @@ function renderLuck() {
       </div>
     </div>`;
 }
+
+// 分享圖：用 Canvas 畫成 PNG，手機叫出分享選單、電腦直接下載
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-share]");
+  if (!btn || btn.disabled) return;
+  const msg = btn.parentElement.querySelector(".share-msg");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "產生中…";
+  try {
+    const { chart } = state;
+    const a = state.analysis;
+    const kw = (t) => state.reading.cards.find((c) => c.topic === t)?.keyword || "";
+    const blob = await makeShareImage({
+      dayMaster: chart.basic.day_master,
+      mingGe: chart.basic.ming_ge,
+      themes: [["性格", kw("性格")], ["學業事業", kw("學業事業")], ["感情人際", kw("感情人際")]],
+      wangwo: a.wangwo,
+      kewo: a.kewo,
+    });
+    await saveShareImage(blob, `命盤解讀-${chart.basic.day_master}.png`, isPhone());
+    if (msg) msg.textContent = isPhone() ? "" : "已下載，可以在「下載」資料夾找到。";
+  } catch (err) {
+    if (msg) msg.textContent = `分享圖產生失敗：${err.message}`;
+  }
+  btn.disabled = false;
+  btn.textContent = label;
+});
 
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-dayun]");
