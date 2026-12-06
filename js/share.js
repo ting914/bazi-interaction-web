@@ -3,13 +3,12 @@
 
 const SCALE = 4;
 const W = 300; // 卡片外留白＋右下陰影
-const H = 520;
-const CARD = { x: 15, y: 15, w: 260, h: 480, pad: 20 };
+const H = 460;
+const CARD = { x: 15, y: 15, w: 260, h: 420, pad: 20 };
 
 const C = {
   paper: "#F3EEE4",
   paperLight: "#FBF8F1",
-  paperDark: "#EAE3D5",
   ink: "#1B1915",
   muted: "#6B655B",
   rule: "#CFC6B6",
@@ -21,7 +20,7 @@ const SANS = '"Noto Sans TC", system-ui, sans-serif';
 // Google Fonts 的中文字型依字元分段下載，畫之前要把會用到的字先載入
 async function loadFonts(text) {
   if (!document.fonts?.load) return;
-  const fonts = [`900 38px ${SERIF}`, `600 13px ${SERIF}`, `900 26px ${SERIF}`, `700 13px ${SERIF}`, `400 13px ${SERIF}`, `400 12px ${SANS}`, `400 10px ${SANS}`];
+  const fonts = [`900 26px ${SERIF}`, `700 13px ${SERIF}`, `400 13px ${SERIF}`, `400 12px ${SANS}`, `400 10px ${SANS}`];
   await Promise.all(fonts.map((f) => document.fonts.load(f, text).catch(() => {})));
 }
 
@@ -34,23 +33,6 @@ function drawSpaced(ctx, text, x, y, spacing) {
     ctx.fillText(ch, x, y);
     x += ctx.measureText(ch).width + spacing;
   }
-}
-
-// 依寬度以詞為單位換行（詞之間用「・」相接）
-function wrapWords(ctx, words, maxWidth) {
-  const lines = [];
-  let line = "";
-  for (const w of words) {
-    const next = line ? `${line}・${w}` : w;
-    if (line && ctx.measureText(next).width > maxWidth) {
-      lines.push(line);
-      line = w;
-    } else {
-      line = next;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
 }
 
 // 依寬度逐字換行
@@ -105,45 +87,19 @@ function draw(ctx, d) {
   ctx.fillRect(left, y, inner, 3);
   y += 3 + 14;
 
-  // 我是什麼樣的人：日主天干的意象＋性格關鍵詞
-  const me = d.persona;
-  ctx.font = `400 11px ${SANS}`;
-  ctx.fillStyle = C.muted;
-  drawSpaced(ctx, "我是", left, y + 10, 2.2);
-  y += 13;
-
-  // 意象字數多時縮小字級，讓「型的人」放得下（例如「燭火、星光」）
-  ctx.font = `900 18px ${SERIF}`;
-  const suffixW = ctx.measureText("型的人").width + 4;
-  let size = 38;
-  ctx.font = `900 ${size}px ${SERIF}`;
-  while (size > 20 && ctx.measureText(me.image).width + suffixW > inner) {
-    size -= 1;
-    ctx.font = `900 ${size}px ${SERIF}`;
-  }
-  ctx.fillStyle = C.accent;
-  ctx.fillText(me.image, left, y + 36);
-  const iw = ctx.measureText(me.image).width;
-  ctx.font = `900 18px ${SERIF}`;
-  ctx.fillStyle = C.ink;
-  ctx.fillText("型的人", left + iw + 4, y + 36);
-  y += 46 + 6;
-
-  ctx.font = `400 11px ${SANS}`;
-  ctx.fillStyle = C.muted;
-  drawSpaced(ctx, `${d.dayMaster}日主・${me.yinyang}${me.wuxing}・${d.mingGe}`, left, y + 10, 0.9);
-  y += 14 + 14;
-
-  if (me.traits.length) {
-    ctx.font = `600 13px ${SERIF}`;
-    const tl = wrapWords(ctx, me.traits, inner - 20);
-    const bh = tl.length * 20.8 + 16;
-    ctx.fillStyle = C.paperDark;
-    ctx.fillRect(left, y, inner, bh);
-    ctx.fillStyle = C.ink;
-    tl.forEach((line, i) => ctx.fillText(line, left + 10, y + 8 + 15 + i * 20.8));
-    y += bh + 14;
-  }
+  // 日主・命格
+  ctx.font = `900 24px ${SERIF}`;
+  const whoLines = wrap(ctx, `${d.dayMaster}・${d.mingGe}`, inner);
+  whoLines.forEach((line) => {
+    let x = left;
+    for (const c of line) {
+      ctx.fillStyle = c === "・" ? C.accent : C.ink;
+      ctx.fillText(c, x, y + 23);
+      x += ctx.measureText(c).width;
+    }
+    y += 31;
+  });
+  y += 14;
 
   // 三大主題關鍵詞
   d.themes.forEach(([label, word]) => {
@@ -197,7 +153,7 @@ function draw(ctx, d) {
 
 // d：{ dayMaster, mingGe, themes: [[標題, 關鍵詞]…], wangwo: [], kewo: [] }
 export async function makeShareImage(d) {
-  const allText = ["八字 × AI 命盤解讀 旺我剋我 我是型的人日主陰陽木火土金水 AI 生成・僅供娛樂參考", d.dayMaster, d.mingGe, d.persona.image, ...d.persona.traits, ...d.themes.flat(), ...d.wangwo, ...d.kewo].join("");
+  const allText = ["八字 × AI 命盤解讀 旺我剋我 AI 生成・僅供娛樂參考", d.dayMaster, d.mingGe, ...d.themes.flat(), ...d.wangwo, ...d.kewo].join("");
   await loadFonts(allText);
   const canvas = document.createElement("canvas");
   canvas.width = W * SCALE;
