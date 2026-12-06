@@ -2,10 +2,10 @@
 // 流程：1 排盤（到算命網）→ 2 截圖上傳（三張，大運流年可分段）→ /extract 擷取 → 知識庫檢查 → 程式計算
 //       → 3 看結果（命盤、三大主題、大運流年），/interpret 與 /dayun 在背景同時產生解讀
 // 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
-import { WORKER_URL, KNOWLEDGE_URL } from "./config.js";
-import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js";
-import { makeShareImage, saveShareImage } from "./share.js";
-import { prepareImages, MAX_PIECES } from "./upload.js";
+import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261206-2000";
+import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261206-2000";
+import { makeShareImage, saveShareImage } from "./share.js?v=20261206-2000";
+import { prepareImages, MAX_PIECES } from "./upload.js?v=20261206-2000";
 
 // ---------- 狀態 ----------
 
