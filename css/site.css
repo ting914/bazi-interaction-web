@@ -158,6 +158,7 @@ button { font: inherit; color: inherit; }
 .share-card .wx { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; }
 .share-card .wx span { display: flex; align-items: center; gap: 8px; }
 .share-card .on { padding: 2px 10px; background: var(--accent); color: #fff; font-family: var(--serif); font-weight: 900; font-size: 13px; }
+.share-card .self { padding: 2px 10px; background: var(--ink); color: var(--paper); font-family: var(--serif); font-weight: 900; font-size: 13px; }
 .share-card .off { padding: 2px 10px; border: 1px solid var(--ink); font-family: var(--serif); font-weight: 900; font-size: 13px; }
 .share-card .foot { margin-top: auto; font-size: 10px; letter-spacing: .12em; color: var(--muted); }
 .share-text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 18px; }

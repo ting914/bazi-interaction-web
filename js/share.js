@@ -120,7 +120,8 @@ function draw(ctx, d) {
   ctx.fillStyle = C.rule;
   ctx.fillRect(left, y, inner, 1);
   y += 13;
-  const chipRow = (label, list, on) => {
+  // style：on＝金底（旺我）、off＝外框（剋我）、self＝黑底（本人的屬性）；suffix 接在色塊後面
+  const chipRow = (label, list, style, suffix = "") => {
     ctx.font = `400 12px ${SANS}`;
     ctx.fillStyle = C.ink;
     ctx.fillText(label, left, y + 15);
@@ -128,8 +129,8 @@ function draw(ctx, d) {
     ctx.font = `900 13px ${SERIF}`;
     list.forEach((w) => {
       const chw = ctx.measureText(w).width + 20;
-      if (on) {
-        ctx.fillStyle = C.accent;
+      if (style !== "off") {
+        ctx.fillStyle = style === "self" ? C.ink : C.accent;
         ctx.fillRect(x, y + 1, chw, 21);
         ctx.fillStyle = "#FFFFFF";
       } else {
@@ -140,10 +141,16 @@ function draw(ctx, d) {
       ctx.fillText(w, x + 10, y + 16);
       x += chw + 8;
     });
+    if (suffix) {
+      ctx.font = `400 12px ${SANS}`;
+      ctx.fillStyle = C.ink;
+      ctx.fillText(suffix, x - 4, y + 15);
+    }
     y += 23 + 8;
   };
-  chipRow("旺我", d.wangwo, true);
-  chipRow("剋我", d.kewo, false);
+  chipRow("我是", [d.self], "self", "屬性");
+  chipRow("旺我", d.wangwo, "on");
+  chipRow("剋我", d.kewo, "off");
 
   // 頁尾
   ctx.font = `400 10px ${SANS}`;
@@ -153,7 +160,7 @@ function draw(ctx, d) {
 
 // d：{ dayMaster, mingGe, themes: [[標題, 關鍵詞]…], wangwo: [], kewo: [] }
 export async function makeShareImage(d) {
-  const allText = ["八字 × AI 命盤解讀 旺我剋我 AI 生成・僅供娛樂參考", d.dayMaster, d.mingGe, ...d.themes.flat(), ...d.wangwo, ...d.kewo].join("");
+  const allText = ["八字 × AI 命盤解讀 我是屬性 旺我剋我 AI 生成・僅供娛樂參考", d.self, d.dayMaster, d.mingGe, ...d.themes.flat(), ...d.wangwo, ...d.kewo].join("");
   await loadFonts(allText);
   const canvas = document.createElement("canvas");
   canvas.width = W * SCALE;

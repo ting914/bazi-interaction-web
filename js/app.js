@@ -754,6 +754,7 @@ function renderReading() {
           <span><b>感情人際</b>　${kw("感情人際")}</span>
         </div>
         <div class="wx">
+          <span>我是<span class="self">${esc(selfWuxing())}</span>屬性</span>
           <span>旺我${a.wangwo.map((w) => `<span class="on">${w}</span>`).join("")}</span>
           <span>剋我${a.kewo.map((w) => `<span class="off">${w}</span>`).join("")}</span>
         </div>
@@ -762,13 +763,19 @@ function renderReading() {
       <div class="share-text">
         <span style="display: flex; align-items: baseline; gap: 10px"><span class="label gold">分享</span><span class="en">Share your issue</span></span>
         <h2>把你的這一期<br>傳給朋友<span class="dot">。</span></h2>
-        <p class="lede" style="font-size: 16px; max-width: 460px">命盤重點、三大主題，以及「旺我」與「剋我」的五行屬性，整理成一張小封面。和朋友對照彼此的日主屬性，看看誰是你的貴人。</p>
+        <p class="lede" style="font-size: 16px; max-width: 460px">命盤重點、三大主題，以及你自己、「旺我」與「剋我」的五行屬性，整理成一張小封面。和朋友對照彼此的日主屬性，看看誰是你的貴人。</p>
         ${state.readingStatus === "done" && r?.cards
           ? `<button class="btn-dark" type="button" data-share style="align-self: flex-start">${isPhone() ? "儲存分享圖" : "下載分享圖"}</button>`
           : `<button class="btn-dark" type="button" disabled style="align-self: flex-start">解讀完成後即可下載</button>`}
         <span class="share-msg" role="status" style="font-size: 13px; color: var(--muted)"></span>
       </div>
     </div>`;
+}
+
+// 本人的五行屬性＝日主天干的五行
+function selfWuxing() {
+  const stem = state.chart.pillars.find((p) => p.position === "日柱").stem;
+  return state.kb?.tiangan?.[stem]?.wuxing || state.chart.basic.day_master.slice(-1);
 }
 
 // ---------- 結果：大運流年 ----------
@@ -870,6 +877,7 @@ document.addEventListener("click", async (e) => {
     const blob = await makeShareImage({
       dayMaster: chart.basic.day_master,
       mingGe: chart.basic.ming_ge,
+      self: selfWuxing(),
       themes: [["性格", kw("性格")], ["學業事業", kw("學業事業")], ["感情人際", kw("感情人際")]],
       wangwo: a.wangwo,
       kewo: a.kewo,
