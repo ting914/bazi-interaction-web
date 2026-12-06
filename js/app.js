@@ -164,7 +164,10 @@ function route() {
   if (view === "step2") renderStep2();
   if (view === "chart") renderChart();
   if (view === "reading") renderReading();
-  if (view === "luck") renderLuck();
+  if (view === "luck") {
+    state.dayunIndex = null; // 每次進到這頁都先回到目前大運，避免停在之前點過的那一步
+    renderLuck();
+  }
   if (RESULT_VIEWS.includes(view)) renderTop(view);
   window.scrollTo(0, 0);
 }
@@ -836,7 +839,7 @@ function renderLuck() {
 
     <div class="years-area">
       <div class="years">
-        <span style="display: flex; align-items: baseline; gap: 10px"><span class="label">這步大運的流年</span><span class="en">${sel ? `${sel.start_year}–${sel.end_year}` : ""}</span></span>
+        <span style="display: flex; align-items: baseline; gap: 10px"><span class="label">${sel ? `${esc(sel.stem + sel.branch)}運的流年` : "這步大運的流年"}</span><span class="en">${sel ? `${sel.start_year}–${sel.end_year}` : ""}</span>${sel && !sel.is_current && currentIdx >= 0 ? `<button class="btn-line" type="button" data-dayun="${currentIdx}" style="margin-left: auto; min-height: 36px; padding: 0 14px; font-size: 13px">回到目前大運</button>` : ""}</span>
         <div class="years-grid">${years.map((y) => `<div class="${y === thisYear ? "this" : ""}"><span class="y">${y}${y === thisYear ? " 今年" : ""}</span><span class="g">${ganzhiOfYear(y)}</span></div>`).join("")}</div>
       </div>
       <div class="ln">

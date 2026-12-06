@@ -169,7 +169,10 @@ button { font: inherit; color: inherit; }
 .dy { cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 6px 18px; min-height: 44px; border: 0; border-left: 1px solid var(--rule); border-top: 4px solid transparent; background: transparent; }
 .dy:first-child { border-left: 0; }
 .dy:hover { background: var(--paper-dark); }
-.dy[aria-pressed="true"] { background: var(--paper-dark); }
+.dy[aria-pressed="true"] { background: var(--ink); }
+.dy[aria-pressed="true"] .gz, .dy[aria-pressed="true"] .god { color: var(--paper); }
+.dy[aria-pressed="true"] .age, .dy[aria-pressed="true"] .yrs { color: rgba(255, 255, 255, .7); }
+.dy[aria-pressed="true"].now .age, .dy[aria-pressed="true"].now .gz { color: #e2c88f; }
 .dy.now { border-top-color: var(--accent); }
 .dy .age { font-size: 12px; letter-spacing: .12em; color: var(--muted); }
 .dy.now .age { color: var(--accent); font-weight: 700; }
