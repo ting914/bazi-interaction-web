@@ -149,11 +149,19 @@ button { font: inherit; color: inherit; }
 .progress .fill { height: 100%; background: var(--accent); transition: width .25s linear; }
 .progress .msg { font-size: 14px; letter-spacing: .12em; color: var(--muted); }
 .share { display: flex; flex-wrap: wrap; gap: clamp(32px, 5vw, 72px); align-items: center; padding: clamp(48px, 6vw, 80px) 0; border-bottom: 1px solid var(--rule); }
-.share-card { width: 260px; height: 420px; flex-shrink: 0; background: var(--paper-light); border: 1px solid var(--ink); box-shadow: 10px 10px 0 var(--ink); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.share-card { width: 260px; height: 480px; flex-shrink: 0; background: var(--paper-light); border: 1px solid var(--ink); box-shadow: 10px 10px 0 var(--ink); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .share-card .small { font-size: 10px; letter-spacing: .16em; color: var(--muted); }
 .share-card .t { font-family: var(--serif); font-weight: 900; font-size: 26px; letter-spacing: .3em; text-align: center; line-height: 1; }
 .share-card .rule2 { border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink); height: 2px; }
 .share-card .who { font-family: var(--serif); font-weight: 900; font-size: 24px; line-height: 1.3; }
+.share-card .me-label { font-size: 11px; letter-spacing: .2em; color: var(--muted); margin-bottom: -12px; }
+.share-card .me { font-family: var(--serif); font-weight: 900; font-size: 18px; line-height: 1.2; }
+.share-card .me b { font-size: 38px; color: var(--accent); margin-right: 4px; }
+.share-card .me-sub { font-size: 11px; letter-spacing: .08em; color: var(--muted); margin-top: -8px; }
+.share-card .traits { font-family: var(--serif); font-weight: 600; font-size: 13px; line-height: 1.6; padding: 8px 10px; background: var(--paper-dark); }
+.share-card .traits { display: flex; flex-wrap: wrap; }
+.share-card .traits span { white-space: nowrap; }
+.share-card .traits span:not(:last-child)::after { content: "・"; }
 .share-card .themes { display: flex; flex-direction: column; gap: 8px; font-family: var(--serif); font-size: 13px; line-height: 1.5; }
 .share-card .wx { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; }
 .share-card .wx span { display: flex; align-items: center; gap: 8px; }

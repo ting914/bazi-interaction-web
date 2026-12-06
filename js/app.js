@@ -747,7 +747,13 @@ function renderReading() {
         <span class="small">八字 × AI</span>
         <span class="t">命盤解讀</span>
         <div class="rule2"></div>
-        <span class="who">${esc(chart.basic.day_master)}<span class="dot">・</span>${esc(chart.basic.ming_ge)}</span>
+        ${(() => {
+          const me = persona();
+          return `<span class="me-label">我是</span>
+        <span class="me"><b style="font-size: ${Math.min(38, Math.floor(160 / [...me.image].length))}px">${esc(me.image)}</b>型的人</span>
+        <span class="me-sub">${esc(chart.basic.day_master)}日主・${esc(me.yinyang + me.wuxing)}・${esc(chart.basic.ming_ge)}</span>
+        <span class="traits">${me.traits.map((w) => `<span>${esc(w)}</span>`).join("")}</span>`;
+        })()}
         <div class="themes">
           <span><b>性格</b>　${kw("性格")}</span>
           <span><b>學業事業</b>　${kw("學業事業")}</span>
@@ -762,13 +768,20 @@ function renderReading() {
       <div class="share-text">
         <span style="display: flex; align-items: baseline; gap: 10px"><span class="label gold">分享</span><span class="en">Share your issue</span></span>
         <h2>把你的這一期<br>傳給朋友<span class="dot">。</span></h2>
-        <p class="lede" style="font-size: 16px; max-width: 460px">命盤重點、三大主題，以及「旺我」與「剋我」的五行屬性，整理成一張小封面。和朋友對照彼此的日主屬性，看看誰是你的貴人。</p>
+        <p class="lede" style="font-size: 16px; max-width: 460px">你是哪一種人、三大主題，以及「旺我」與「剋我」的五行屬性，整理成一張小封面。和朋友對照彼此的日主屬性，看看誰是你的貴人。</p>
         ${state.readingStatus === "done" && r?.cards
           ? `<button class="btn-dark" type="button" data-share style="align-self: flex-start">${isPhone() ? "儲存分享圖" : "下載分享圖"}</button>`
           : `<button class="btn-dark" type="button" disabled style="align-self: flex-start">解讀完成後即可下載</button>`}
         <span class="share-msg" role="status" style="font-size: 13px; color: var(--muted)"></span>
       </div>
     </div>`;
+}
+
+// 分享圖上的「我是什麼樣的人」：取日主天干的意象與性格關鍵詞（知識庫 tiangan）
+function persona() {
+  const stem = state.chart.pillars.find((p) => p.position === "日柱").stem;
+  const t = state.kb?.tiangan?.[stem] || {};
+  return { stem, wuxing: t.wuxing || "", yinyang: t.yinyang || "", image: t.image || stem + (t.wuxing || ""), traits: (t.keywords || []).slice(0, 4) };
 }
 
 // ---------- 結果：大運流年 ----------
@@ -870,6 +883,7 @@ document.addEventListener("click", async (e) => {
     const blob = await makeShareImage({
       dayMaster: chart.basic.day_master,
       mingGe: chart.basic.ming_ge,
+      persona: persona(),
       themes: [["性格", kw("性格")], ["學業事業", kw("學業事業")], ["感情人際", kw("感情人際")]],
       wangwo: a.wangwo,
       kewo: a.kewo,
