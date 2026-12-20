@@ -2,10 +2,10 @@
 // 流程：1 排盤（到算命網）→ 2 截圖上傳（三張，大運流年可分段）→ /extract 擷取 → 知識庫檢查 → 程式計算
 //       → 3 看結果（命盤、三大主題、大運流年），/interpret 與 /dayun 在背景同時產生解讀
 // 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
-import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261221-2";
-import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261221-2";
-import { makeShareImage, saveShareImage } from "./share.js?v=20261221-2";
-import { prepareImages, MAX_PIECES } from "./upload.js?v=20261221-2";
+import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261221-3";
+import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261221-3";
+import { makeShareImage, saveShareImage } from "./share.js?v=20261221-3";
+import { prepareImages, MAX_PIECES } from "./upload.js?v=20261221-3";
 
 // ---------- 狀態 ----------
 
@@ -216,10 +216,11 @@ const TASKS = [
     caps: ["第 1 張：深色總覽卡", "第 2 張：基本資訊"],
   },
   {
-    letter: "B", title: "八字四柱", max: 2,
+    letter: "B", title: "八字四柱",
+    get max() { return isPhone() ? 2 : 1; }, // 手機一張截不完，可分兩張；電腦維持一張
     rule: () => isPhone()
       ? "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。手機一張截不完就往下滑，分兩張截，上傳時兩張一起選。"
-      : "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。一張截不完可以分兩張。",
+      : "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。",
     img: "img/pillars.jpg",
   },
   {
@@ -256,7 +257,7 @@ function dropHtml(t, i) {
       <div class="thumbs">${files.map((f) => `<img src="${f.url}" alt="">`).join("")}</div>
       <span class="big">✓ 已附上${files.length > 1 ? ` ${files.length} 張，會自動拼成一張` : ""}</span>
       <span class="redo">選錯了？點這裡重新選</span></label>
-      ${t.max > 1 && files.length < t.max && !isPhone() && i < 2 ? `<button class="link" type="button" data-append="${i}">${state.appendTo === i ? "好，請按 Ctrl＋V／⌘＋V 貼上第 2 張" : "還有第 2 張？點這裡再貼一張"}</button>` : ""}`;
+      ${t.max > 1 && files.length < t.max && !isPhone() && i === 0 ? `<button class="link" type="button" data-append="${i}">${state.appendTo === i ? "好，請按 Ctrl＋V／⌘＋V 貼上第 2 張" : "還有第 2 張？點這裡再貼一張"}</button>` : ""}`;
   }
   const hint = isPhone() ? "從相簿選擇" : "點這裡選檔案，或把圖拖進來、按 Ctrl＋V 貼上";
   return `<label class="drop">${input}
@@ -353,10 +354,9 @@ document.addEventListener("paste", (e) => {
     return;
   }
   // 第一格按了「再加一張」：這次貼上的圖補進第一格（總覽卡＋基本資訊分兩段截）
-  if (state.appendTo === 0 || state.appendTo === 1) {
-    const slot = state.appendTo;
+  if (state.appendTo === 0) {
     state.appendTo = null;
-    addFiles(slot, [...state.files[slot].map((f) => f.file), ...files]);
+    addFiles(0, [...state.files[0].map((f) => f.file), ...files]);
     return;
   }
   addFiles(i, TASKS[i].max > 1 ? [...state.files[i].map((f) => f.file), ...files] : files);
