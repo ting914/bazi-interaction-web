@@ -2,10 +2,10 @@
 // 流程：1 排盤（到算命網）→ 2 截圖上傳（三張，大運流年可分段）→ /extract 擷取 → 知識庫檢查 → 程式計算
 //       → 3 看結果（命盤、三大主題、大運流年），/interpret 與 /dayun 在背景同時產生解讀
 // 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
-import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261221-1";
-import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261221-1";
-import { makeShareImage, saveShareImage } from "./share.js?v=20261221-1";
-import { prepareImages, MAX_PIECES } from "./upload.js?v=20261221-1";
+import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261221-2";
+import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261221-2";
+import { makeShareImage, saveShareImage } from "./share.js?v=20261221-2";
+import { prepareImages, MAX_PIECES } from "./upload.js?v=20261221-2";
 
 // ---------- 狀態 ----------
 
@@ -15,7 +15,7 @@ const state = {
   kb: null,
   opened: false, // 第 1 步是否按過「打開算命網」
   device: detectDevice(),
-  files: [[], [], []], // 每格是 [{ file, url }]；第一格可有 2 張（總覽卡＋基本資訊）、第三格（大運流年）可有多張
+  files: [[], [], []], // 每格是 [{ file, url }]；第一格（總覽卡＋基本資訊）、第二格（八字四柱）可有 2 張，第三格（大運流年）可有多張
   extracting: false,
   extractFailed: false, // 上次讀取失敗或檢查沒通過，「現在請你」改成請使用者換圖
   chart: null,
@@ -215,7 +215,13 @@ const TASKS = [
     img: ["img/basic1.jpg", "img/basic2.jpg"],
     caps: ["第 1 張：深色總覽卡", "第 2 張：基本資訊"],
   },
-  { letter: "B", title: "八字四柱", max: 1, rule: () => "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。", img: "img/pillars.jpg" },
+  {
+    letter: "B", title: "八字四柱", max: 2,
+    rule: () => isPhone()
+      ? "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。手機一張截不完就往下滑，分兩張截，上傳時兩張一起選。"
+      : "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。一張截不完可以分兩張。",
+    img: "img/pillars.jpg",
+  },
   {
     letter: "C", title: "大運流年", max: MAX_PIECES,
     rule: () => isPhone()
@@ -250,7 +256,7 @@ function dropHtml(t, i) {
       <div class="thumbs">${files.map((f) => `<img src="${f.url}" alt="">`).join("")}</div>
       <span class="big">✓ 已附上${files.length > 1 ? ` ${files.length} 張，會自動拼成一張` : ""}</span>
       <span class="redo">選錯了？點這裡重新選</span></label>
-      ${t.max > 1 && files.length < t.max && !isPhone() && i === 0 ? `<button class="link" type="button" data-append="${i}">${state.appendTo === i ? "好，請按 Ctrl＋V／⌘＋V 貼上第 2 張" : "還有第 2 張？點這裡再貼一張"}</button>` : ""}`;
+      ${t.max > 1 && files.length < t.max && !isPhone() && i < 2 ? `<button class="link" type="button" data-append="${i}">${state.appendTo === i ? "好，請按 Ctrl＋V／⌘＋V 貼上第 2 張" : "還有第 2 張？點這裡再貼一張"}</button>` : ""}`;
   }
   const hint = isPhone() ? "從相簿選擇" : "點這裡選檔案，或把圖拖進來、按 Ctrl＋V 貼上";
   return `<label class="drop">${input}
@@ -296,7 +302,7 @@ function renderStep2() {
       : todo({
           now: `現在請你・第 ${active + 1} 張，共 3 張`,
           what: `回到算命網截「${t.title}」，再傳到下面發亮的格子`,
-          sub: active === 0 ? "總覽卡和基本資訊一張截不完的話，分兩張截、一起上傳。" : active === 2 && isPhone() ? "手機建議轉橫向截，卡片上的字才看得完整。" : "下面有範例，金色框起來的範圍就是要截的。",
+          sub: active === 0 ? "總覽卡和基本資訊一張截不完的話，分兩張截、一起上傳。" : active === 1 && isPhone() ? "八字四柱手機一張截不完的話，分兩張截、一起上傳。" : active === 2 && isPhone() ? "手機建議轉橫向截，卡片上的字才看得完整。" : "下面有範例，金色框起來的範圍就是要截的。",
           acts: `<button class="btn-line" type="button" data-jump="${active}">看範例並上傳 <span aria-hidden="true">↓</span></button>`,
         });
 }
@@ -347,9 +353,10 @@ document.addEventListener("paste", (e) => {
     return;
   }
   // 第一格按了「再加一張」：這次貼上的圖補進第一格（總覽卡＋基本資訊分兩段截）
-  if (state.appendTo === 0) {
+  if (state.appendTo === 0 || state.appendTo === 1) {
+    const slot = state.appendTo;
     state.appendTo = null;
-    addFiles(0, [...state.files[0].map((f) => f.file), ...files]);
+    addFiles(slot, [...state.files[slot].map((f) => f.file), ...files]);
     return;
   }
   addFiles(i, TASKS[i].max > 1 ? [...state.files[i].map((f) => f.file), ...files] : files);
@@ -380,7 +387,7 @@ async function startExtract() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   try {
-    const slots = [state.files[0].map((f) => f.file), state.files[1][0].file, state.files[2].map((f) => f.file)];
+    const slots = [state.files[0].map((f) => f.file), state.files[1].map((f) => f.file), state.files[2].map((f) => f.file)];
     const images = await prepareImages(slots);
     const [{ ok, data }] = await Promise.all([postWithRetry("/extract", { images }, "extract", [5000, 10000], renderStep2), kbReady]);
 

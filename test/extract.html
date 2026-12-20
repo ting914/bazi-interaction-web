@@ -36,7 +36,7 @@
   <h2>步驟一：擷取</h2>
   <div class="slots">
     <label>總覽卡＋基本資訊（可選 1 到 2 張）<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-slot="0"><span>尚未選擇</span></label>
-    <label>八字四柱<input type="file" accept="image/png,image/jpeg,image/webp" data-slot="1"><span>尚未選擇</span></label>
+    <label>八字四柱（可選 1 到 2 張）<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-slot="1"><span>尚未選擇</span></label>
     <label>大運流年（可選 1 到 4 張分段截圖）<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-slot="2"><span>尚未選擇</span></label>
   </div>
   <button id="run" disabled>開始擷取</button>
@@ -71,8 +71,8 @@ function show(el, html) { el.hidden = false; el.innerHTML = html; }
 document.querySelectorAll("input[type=file]").forEach((input) => {
   input.addEventListener("change", () => {
     const slot = Number(input.dataset.slot);
-    const picked = [...input.files].slice(0, slot === 2 ? MAX_PIECES : slot === 0 ? 2 : 1);
-    files[slot] = picked.length ? (slot === 1 ? picked[0] : picked) : null;
+    const picked = [...input.files].slice(0, slot === 2 ? MAX_PIECES : 2);
+    files[slot] = picked.length ? picked : null;
     input.nextElementSibling.textContent = picked.length
       ? picked.map((f) => `${f.name}（${Math.round(f.size / 1024)} KB）`).join("、")
       : "尚未選擇";
