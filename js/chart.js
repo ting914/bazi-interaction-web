@@ -44,6 +44,9 @@ export function validateChart(kb, chart) {
   if (!day) return ["找不到日柱"];
   const dm = day.stem;
 
+  if (!chart.basic?.ming_ge || !/[強弱]/.test(chart.basic?.strength || "")) {
+    problems.push("沒有讀到命格或身強身弱：第一張請從深色總覽卡（「坤造／乾造 … 出生」）開始截，一張截不完可以分兩張一起上傳");
+  }
   if (!chart.basic?.day_master?.startsWith(dm)) {
     problems.push(`日主「${chart.basic?.day_master}」與日柱天干「${dm}」不一致`);
   }

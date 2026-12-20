@@ -2,10 +2,10 @@
 // 流程：1 排盤（到算命網）→ 2 截圖上傳（三張，大運流年可分段）→ /extract 擷取 → 知識庫檢查 → 程式計算
 //       → 3 看結果（命盤、三大主題、大運流年），/interpret 與 /dayun 在背景同時產生解讀
 // 每一頁最上方都有「現在請你」框：一句指示＋一個主要按鈕，內容隨狀態改變
-import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261206-2000";
-import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261206-2000";
-import { makeShareImage, saveShareImage } from "./share.js?v=20261206-2000";
-import { prepareImages, MAX_PIECES } from "./upload.js?v=20261206-2000";
+import { WORKER_URL, KNOWLEDGE_URL } from "./config.js?v=20261221-1";
+import { validateChart, analyzeChart, ganzhiOfYear, computeShishen, termInChart } from "./chart.js?v=20261221-1";
+import { makeShareImage, saveShareImage } from "./share.js?v=20261221-1";
+import { prepareImages, MAX_PIECES } from "./upload.js?v=20261221-1";
 
 // ---------- 狀態 ----------
 
@@ -15,7 +15,7 @@ const state = {
   kb: null,
   opened: false, // 第 1 步是否按過「打開算命網」
   device: detectDevice(),
-  files: [[], [], []], // 每格是 [{ file, url }]；第三格（大運流年）可有多張
+  files: [[], [], []], // 每格是 [{ file, url }]；第一格可有 2 張（總覽卡＋基本資訊）、第三格（大運流年）可有多張
   extracting: false,
   extractFailed: false, // 上次讀取失敗或檢查沒通過，「現在請你」改成請使用者換圖
   chart: null,
@@ -180,12 +180,12 @@ function renderTodo1() {
     ? todo({
         now: "排好了嗎？",
         what: "看到結果頁後，回到這裡按下一步",
-        sub: `${isPhone() ? "從瀏覽器的分頁切回這個頁面。" : ""}結果頁上會有「基本信息」「八字四柱」「大運 · 流年」幾個紅色標題。`,
+        sub: `${isPhone() ? "從瀏覽器的分頁切回這個頁面。" : ""}結果頁最上面是深色的總覽卡，往下有「基本資訊」「八字四柱」「大運流年」。`,
         acts: `<a class="btn-dark" href="#step2">我排好了，下一步 <span aria-hidden="true">→</span></a>
                <a class="link" href="${SITE}" target="_blank" rel="noopener">再開一次算命網</a>`,
       })
     : todo({
-        what: "打開算命網，照下面的編號填好生日，按「開始算命」",
+        what: "打開算命網，照下面的編號填好生日，按「開始排盤」",
         sub: "算命網會開在新分頁，這個分頁不要關。",
         acts: `<a class="btn-dark" href="${SITE}" target="_blank" rel="noopener" data-open>打開算命網 <span aria-hidden="true">↗</span></a>
                <a class="link" href="#step2">我已經排好了</a>`,
@@ -209,13 +209,18 @@ const HOW = {
 };
 
 const TASKS = [
-  { letter: "A", title: "基本信息", rule: () => "從紅色標題「基本信息」，截到黃色的「起運時間」那一列。", img: "img/basic.jpg" },
-  { letter: "B", title: "八字四柱", rule: () => "從紅色標題「八字四柱」，截到表格最下面。", img: "img/pillars.jpg" },
   {
-    letter: "C", title: "大運 · 流年", multi: true,
+    letter: "A", title: "總覽與基本資訊", max: 2,
+    rule: () => "從最上面深色的總覽卡（「坤造／乾造 … 出生」）開始，截到「基本資訊」最下面的「起運時間」。一張截不完就分兩張截，上傳時兩張一起選。",
+    img: ["img/basic1.jpg", "img/basic2.jpg"],
+    caps: ["第 1 張：深色總覽卡", "第 2 張：基本資訊"],
+  },
+  { letter: "B", title: "八字四柱", max: 1, rule: () => "從「八字四柱」標題截到「神煞」那一列，下面的「留意」提示不用截。", img: "img/pillars.jpg" },
+  {
+    letter: "C", title: "大運流年", max: MAX_PIECES,
     rule: () => isPhone()
-      ? "手機畫面放不下整張表：先截一張，把表格往左滑，再截下一張，直到看到最右邊（通常 2 到 3 張）。只要截到「起止」那一列，下面的流年不用。上傳時把這幾張一起選起來。"
-      : "只要截上半部：從紅色標題截到「起止」那一列，下面的流年不用截。",
+      ? "截「大運流年」標題和下面那一排干支卡片，折線圖和流年不用截。手機直拿時卡片會被擠窄、字看不完整，建議把手機轉成橫向再截；還是截不完可以分 2 張，上傳時一起選。"
+      : "只要截上半部：從「大運流年」標題截到那一排干支卡片（9 步大運），下面的折線圖和流年不用截。",
     img: "img/dayun.jpg",
   },
 ];
@@ -230,25 +235,26 @@ function showNotice(html, kind = "info") {
 }
 
 function exampleHtml(t, i) {
-  if (i === 2 && isPhone()) {
-    const names = [["dy_left", "第 1 張"], ["dy_mid", "往左滑，第 2 張"], ["dy_right", "滑到最右，第 3 張"]];
-    return `<div class="pieces">${names.map(([f, cap]) => `<figure><img src="img/${f}.jpg" alt="手機上大運表的${cap}截圖" loading="lazy"><figcaption>${cap}</figcaption></figure>`).join("")}</div>`;
+  if (Array.isArray(t.img)) {
+    return `<div class="pieces two">${t.img.map((src, k) => `<figure><img src="${src}" alt="${t.title}的範例截圖，${t.caps[k]}" loading="lazy"><figcaption>${t.caps[k]}</figcaption></figure>`).join("")}</div>
+      <p class="rule-text" style="margin-top: 6px">金色框起來的範圍就是要截的；螢幕夠高的話，一張截完也可以。</p>`;
   }
   return `<figure class="figure"><img src="${t.img}" alt="${t.title}區塊的範例截圖，金色框是要截的範圍" loading="lazy"><figcaption>範例：金色框起來的範圍就是要截的</figcaption></figure>`;
 }
 
 function dropHtml(t, i) {
   const files = state.files[i];
-  const input = `<input type="file" accept="image/png,image/jpeg,image/webp" ${t.multi ? "multiple" : ""} data-slot="${i}" aria-label="上傳${t.title}截圖${t.multi ? `，可選 1 到 ${MAX_PIECES} 張` : ""}">`;
+  const input = `<input type="file" accept="image/png,image/jpeg,image/webp" ${t.max > 1 ? "multiple" : ""} data-slot="${i}" aria-label="上傳${t.title}截圖${t.max > 1 ? `，可選 1 到 ${t.max} 張` : ""}">`;
   if (files.length) {
     return `<label class="drop">${input}
       <div class="thumbs">${files.map((f) => `<img src="${f.url}" alt="">`).join("")}</div>
       <span class="big">✓ 已附上${files.length > 1 ? ` ${files.length} 張，會自動拼成一張` : ""}</span>
-      <span class="redo">選錯了？點這裡重新選</span></label>`;
+      <span class="redo">選錯了？點這裡重新選</span></label>
+      ${t.max > 1 && files.length < t.max && !isPhone() && i === 0 ? `<button class="link" type="button" data-append="${i}">${state.appendTo === i ? "好，請按 Ctrl＋V／⌘＋V 貼上第 2 張" : "還有第 2 張？點這裡再貼一張"}</button>` : ""}`;
   }
   const hint = isPhone() ? "從相簿選擇" : "點這裡選檔案，或把圖拖進來、按 Ctrl＋V 貼上";
   return `<label class="drop">${input}
-    <span class="big">${t.multi && isPhone() ? "選擇截圖（可多選）" : "選擇截圖"}</span>
+    <span class="big">${t.max > 1 ? `選擇截圖（可選 1 到 ${t.max} 張）` : "選擇截圖"}</span>
     <span class="small">${hint}</span></label>`;
 }
 
@@ -290,7 +296,7 @@ function renderStep2() {
       : todo({
           now: `現在請你・第 ${active + 1} 張，共 3 張`,
           what: `回到算命網截「${t.title}」，再傳到下面發亮的格子`,
-          sub: active === 2 && isPhone() ? "這張表手機截不完，可以分 2 到 3 張截，看下面的範例。" : "下面有範例，金色框起來的範圍就是要截的。",
+          sub: active === 0 ? "總覽卡和基本資訊一張截不完的話，分兩張截、一起上傳。" : active === 2 && isPhone() ? "手機建議轉橫向截，卡片上的字才看得完整。" : "下面有範例，金色框起來的範圍就是要截的。",
           acts: `<button class="btn-line" type="button" data-jump="${active}">看範例並上傳 <span aria-hidden="true">↓</span></button>`,
         });
 }
@@ -304,7 +310,7 @@ function addFiles(i, list) {
   $("#uploadNotice").hidden = true;
   state.extractFailed = false;
   state.files[i].forEach((f) => URL.revokeObjectURL(f.url));
-  const take = TASKS[i].multi ? imgs.slice(0, MAX_PIECES) : imgs.slice(0, 1);
+  const take = imgs.slice(-TASKS[i].max);
   state.files[i] = take.map((f) => ({ file: f, url: URL.createObjectURL(f) }));
   renderStep2();
   const next = activeIndex();
@@ -336,17 +342,28 @@ document.addEventListener("paste", (e) => {
   const i = activeIndex();
   if (!files.length) return;
   if (i === -1) {
-    // 三格都滿了：繼續貼的圖當作大運表的下一段
+    // 三格都滿了：繼續貼的圖當作大運的下一段
     if (state.files[2].length < MAX_PIECES) addFiles(2, [...state.files[2].map((f) => f.file), ...files]);
     return;
   }
-  addFiles(i, TASKS[i].multi ? [...state.files[i].map((f) => f.file), ...files] : files);
+  // 第一格按了「再加一張」：這次貼上的圖補進第一格（總覽卡＋基本資訊分兩段截）
+  if (state.appendTo === 0) {
+    state.appendTo = null;
+    addFiles(0, [...state.files[0].map((f) => f.file), ...files]);
+    return;
+  }
+  addFiles(i, TASKS[i].max > 1 ? [...state.files[i].map((f) => f.file), ...files] : files);
 });
 
 document.addEventListener("click", (e) => {
   const dev = e.target.closest("[data-dev]");
   if (dev) {
     state.device = dev.dataset.dev;
+    renderStep2();
+  }
+  const append = e.target.closest("[data-append]");
+  if (append) {
+    state.appendTo = Number(append.dataset.append);
     renderStep2();
   }
   const jump = e.target.closest("[data-jump]");
@@ -363,7 +380,7 @@ async function startExtract() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   try {
-    const slots = [state.files[0][0].file, state.files[1][0].file, state.files[2].map((f) => f.file)];
+    const slots = [state.files[0].map((f) => f.file), state.files[1][0].file, state.files[2].map((f) => f.file)];
     const images = await prepareImages(slots);
     const [{ ok, data }] = await Promise.all([postWithRetry("/extract", { images }, "extract", [5000, 10000], renderStep2), kbReady]);
 

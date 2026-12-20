@@ -1,8 +1,9 @@
-// 截圖上傳前的處理：轉成 base64，並把大運流年的分段截圖拼成一張長圖
+// 截圖上傳前的處理：轉成 base64，並把分段截圖拼成一張長圖
 //
-// 手機畫面放不下整張大運表，使用者可以由左到右分 2 到 4 張截。
+// 算命網 2026/12 改版後，命格與身強身弱移到最上方的深色總覽卡，和「基本資訊」一張截不完，
+// 第一格可以傳 1 到 2 張；手機畫面放不下大運，第三格可以傳 1 到 4 張。
 // 這裡把多張由上到下拼成一張，中間留灰色間隔，Worker 仍然只收到三張圖，
-// 因此不用修改或重新部署 Worker；擷取 prompt 會告訴 Gemini 第三張可能是分段拼接的。
+// 因此不用修改或重新部署 Worker；擷取 prompt 會告訴 Gemini 第一、三張可能是分段拼接的。
 
 export const MAX_PIECES = 4;
 const MAX_WIDTH = 2400; // 拼接後的寬度上限，保留表格文字的清晰度
@@ -59,14 +60,13 @@ export async function stitchImages(files) {
   return { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.92).split(",")[1] };
 }
 
-// slots：[基本信息 File, 八字四柱 File, 大運流年 File[]]
+// slots：[基本資訊 File[]（總覽卡＋基本資訊，1 到 2 張）, 八字四柱 File, 大運流年 File[]]
+const byTime = (files) => [...files].sort((a, b) => a.lastModified - b.lastModified);
 export async function prepareImages(slots) {
-  const [basic, pillars, dayunFiles] = slots;
-  // 依拍攝時間排序，通常就是由左到右截的順序
-  const pieces = [...dayunFiles].sort((a, b) => a.lastModified - b.lastModified);
+  const [basicFiles, pillars, dayunFiles] = slots;
   return Promise.all([
-    toBase64(basic).then((data) => ({ mimeType: basic.type, data })),
+    stitchImages(byTime(basicFiles)),
     toBase64(pillars).then((data) => ({ mimeType: pillars.type, data })),
-    stitchImages(pieces),
+    stitchImages(byTime(dayunFiles)),
   ]);
 }
